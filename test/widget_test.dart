@@ -1,0 +1,89 @@
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:movie_app/app.dart';
+import 'package:movie_app/core/services/preferences_service.dart';
+import 'package:movie_app/core/services/vault_crypto_service.dart';
+import 'package:movie_app/models/media_title.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('AES-256-CTR encrypts and decrypts arbitrary byte offsets cleanly', () {
+    final key = Uint8List.fromList(List.generate(32, (i) => i + 1));
+    final iv = Uint8List.fromList(List.generate(16, (i) => 16 - i));
+    final plain = Uint8List.fromList(List.generate(120, (i) => (i * 7) & 0xFF));
+
+    final encrypted = VaultCryptoService.instance.transformCtrBytes(
+      chunk: plain,
+      fileOffset: 0,
+      keyBytes: key,
+      baseIv: iv,
+    );
+    expect(encrypted, isNot(equals(plain)));
+
+    // Simulate range-seek decryption starting at byte offset 37
+    final slice = Uint8List.sublistView(encrypted, 37, 90);
+    final decryptedSlice = VaultCryptoService.instance.transformCtrBytes(
+      chunk: slice,
+      fileOffset: 37,
+      keyBytes: key,
+      baseIv: iv,
+    );
+    expect(decryptedSlice, equals(Uint8List.sublistView(plain, 37, 90)));
+  });
+
+  testWidgets(
+    'CineAura onboarding flows to Home Arc Fan and Frosted Glass Nav Bar',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await PreferencesService.instance.init();
+
+      const sampleCatalog = [
+        MediaTitle(
+          id: 'test_1',
+          title: 'RANN OF SHADOWS',
+          tagline: 'Test tagline',
+          overview: 'Test overview',
+          category: MediaCategory.gujarati,
+          languageLabel: 'Gujarati',
+          releaseYear: 2026,
+          rating: 8.7,
+          runtimeMinutes: 120,
+          posterUrl: '',
+          backdropUrl: '',
+          ambientColor: Color(0xFFF59E0B),
+          genres: ['Gujarati'],
+          streamUrl: '',
+        ),
+      ];
+
+      await tester.pumpWidget(
+        const CineAuraApp(skipSplash: true, initialCatalog: sampleCatalog),
+      );
+      await tester.pump();
+
+      expect(find.text('Pick Your Vibe'), findsOneWidget);
+      await tester.tap(find.text('Start Exploring'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      // Verify exact Frosted Glass Capsule Nav Bar tabs are visible
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Explore'), findsOneWidget);
+      expect(find.text('Search'), findsOneWidget);
+      expect(find.text('Vault'), findsOneWidget);
+      expect(find.text('RANN OF SHADOWS'), findsWidgets);
+
+      // Verify tab navigation across Explore, Search, and Vault
+      await tester.tap(find.text('Explore'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Explore & Premieres'), findsOneWidget);
+
+      await tester.tap(find.text('Vault'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Encrypted In-App Only'), findsOneWidget);
+    },
+  );
+}

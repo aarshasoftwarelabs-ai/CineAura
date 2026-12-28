@@ -1,0 +1,132 @@
+-- CineAura Production Schema for Supabase PostgreSQL
+-- Paste into Supabase SQL Editor to enable live catalog sync, simultaneous releases, and user watch history.
+
+create extension if not exists "pgcrypto";
+
+create table if not exists public.titles (
+  id uuid primary key default gen_random_uuid(),
+  tmdb_id bigint unique,
+  media_type text not null check (media_type in ('movie', 'series')),
+  category text not null check (category in ('hollywood', 'bollywood', 'gujarati', 'web_series')),
+  original_language text not null default 'en',
+  title text not null,
+  tagline text,
+  overview text,
+  poster_url text,
+  backdrop_url text,
+  dominant_color text default '#8B5CF6',
+  trailer_yt_key text,
+  genres text[] default '{}',
+  rating numeric(3,1) default 0.0,
+  runtime_minutes int default 0,
+  release_at timestamptz not null default now(),
+  status text not null default 'released' check (status in ('upcoming', 'released', 'draft')),
+  is_featured boolean default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.seasons (
+  id uuid primary key default gen_random_uuid(),
+  title_id uuid not null references public.titles(id) on delete cascade,
+  season_number int not null,
+  name text not null,
+  air_date date
+);
+
+create table if not exists public.episodes (
+  id uuid primary key default gen_random_uuid(),
+  season_id uuid not null references public.seasons(id) on delete cascade,
+  title_id uuid not null references public.titles(id) on delete cascade,
+  episode_number int not null,
+  name text not null,
+  overview text,
+  still_url text,
+  runtime_minutes int default 45,
+  intro_start_sec int default 15,
+  intro_end_sec int default 75,
+  release_at timestamptz not null default now(),
+  status text not null default 'released' check (status in ('upcoming', 'released', 'draft'))
+);
+
+create table if not exists public.video_sources (
+  id uuid primary key default gen_random_uuid(),
+  title_id uuid references public.titles(id) on delete cascade,
+  episode_id uuid references public.episodes(id) on delete cascade,
+  source_type text not null check (source_type in ('r2_hls', 'r2_mp4', 'archive_mp4', 'youtube_official')),
+  stream_url text,
+  youtube_video_id text,
+  quality text default '1080p',
+  file_size_mb int default 450,
+  is_downloadable boolean default true,
+  audio_languages text[] default '{en}',
+  subtitles jsonb default '[]'::jsonb
+);
+
+create table if not exists public.watch_progress (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  title_id uuid not null references public.titles(id) on delete cascade,
+  episode_id uuid references public.episodes(id) on delete cascade,
+  position_seconds int not null default 0,
+  duration_seconds int not null default 0,
+  completed boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, title_id)
+);
+
+create table if not exists public.watchlist (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  title_id uuid not null references public.titles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, title_id)
+);
+
+create table if not exists public.release_alerts (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  title_id uuid not null references public.titles(id) on delete cascade,
+  fcm_token text,
+  notified boolean not null default false,
+  created_at timestamptz not null default now(),
+  primary key (user_id, title_id)
+);
+
+alter table public.titles enable row level security;
+alter table public.seasons enable row level security;
+alter table public.episodes enable row level security;
+alter table public.video_sources enable row level security;
+alter table public.watch_progress enable row level security;
+alter table public.watchlist enable row level security;
+alter table public.release_alerts enable row level security;
+
+create policy "Public can read released or upcoming metadata"
+  on public.titles for select
+  using (status in ('released', 'upcoming'));
+
+create policy "Public can read seasons"
+  on public.seasons for select using (true);
+
+create policy "Public can read released episodes"
+  on public.episodes for select
+  using (status = 'released' and release_at <= now());
+
+create policy "Public can read released video sources"
+  on public.video_sources for select
+  using (
+    exists (
+      select 1 from public.titles t
+      where t.id = video_sources.title_id and t.status = 'released' and t.release_at <= now()
+    )
+    or exists (
+      select 1 from public.episodes e
+      where e.id = video_sources.episode_id and e.status = 'released' and e.release_at <= now()
+    )
+  );
+
+create policy "Users manage own watch progress"
+  on public.watch_progress for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+create policy "Users manage own watchlist"
+  on public.watchlist for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+create policy "Users manage own release alerts"
+  on public.release_alerts for all using (auth.uid() = user_id) with check (auth.uid() = user_id);

@@ -1,0 +1,220 @@
+import 'package:flutter/material.dart';
+
+enum MediaCategory {
+  all('All', 'all'),
+  webSeries('Web Series', 'web_series'),
+  hollywood('Hollywood', 'hollywood'),
+  bollywood('Bollywood', 'bollywood'),
+  gujarati('Gujarati', 'gujarati');
+
+  const MediaCategory(this.label, this.slug);
+  final String label;
+  final String slug;
+}
+
+enum VideoSourceType { directMp4, directHls, officialStream }
+
+class VideoChapter {
+  const VideoChapter({
+    required this.title,
+    required this.startSeconds,
+    required this.sceneColor,
+  });
+
+  final String title;
+  final int startSeconds;
+  final Color sceneColor;
+}
+
+class EpisodeItem {
+  const EpisodeItem({
+    required this.id,
+    required this.seasonNumber,
+    required this.episodeNumber,
+    required this.title,
+    required this.overview,
+    required this.stillUrl,
+    required this.runtimeMinutes,
+    required this.streamUrl,
+    this.introStartSec = 10,
+    this.introEndSec = 45,
+    this.fileSizeMb = 320,
+    this.isDownloadable = true,
+  });
+
+  final String id;
+  final int seasonNumber;
+  final int episodeNumber;
+  final String title;
+  final String overview;
+  final String stillUrl;
+  final int runtimeMinutes;
+  final String streamUrl;
+  final int introStartSec;
+  final int introEndSec;
+  final int fileSizeMb;
+  final bool isDownloadable;
+}
+
+class MediaTitle {
+  const MediaTitle({
+    required this.id,
+    required this.title,
+    required this.tagline,
+    required this.overview,
+    required this.category,
+    required this.languageLabel,
+    required this.releaseYear,
+    required this.rating,
+    required this.runtimeMinutes,
+    required this.posterUrl,
+    required this.backdropUrl,
+    required this.ambientColor,
+    required this.genres,
+    required this.streamUrl,
+    this.sourceType = VideoSourceType.directMp4,
+    this.isSeries = false,
+    this.isUpcoming = false,
+    this.isJustReleased = false,
+    this.isDownloadable = true,
+    this.fileSizeMb = 450,
+    this.releaseCountdownLabel = '',
+    this.episodes = const [],
+    this.chapters = const [],
+  });
+
+  final String id;
+  final String title;
+  final String tagline;
+  final String overview;
+  final MediaCategory category;
+  final String languageLabel;
+  final int releaseYear;
+  final double rating;
+  final int runtimeMinutes;
+  final String posterUrl;
+  final String backdropUrl;
+  final Color ambientColor;
+  final List<String> genres;
+  final String streamUrl;
+  final VideoSourceType sourceType;
+  final bool isSeries;
+  final bool isUpcoming;
+  final bool isJustReleased;
+  final bool isDownloadable;
+  final int fileSizeMb;
+  final String releaseCountdownLabel;
+  final List<EpisodeItem> episodes;
+  final List<VideoChapter> chapters;
+
+  String get durationLabel {
+    if (isSeries) {
+      final count = episodes.isEmpty ? 6 : episodes.length;
+      return '$count Episodes';
+    }
+    final h = runtimeMinutes ~/ 60;
+    final m = runtimeMinutes % 60;
+    return h > 0 ? '${h}h ${m}m' : '${m}m';
+  }
+}
+
+class VaultDownloadItem {
+  const VaultDownloadItem({
+    required this.id,
+    required this.titleId,
+    required this.title,
+    required this.subtitle,
+    required this.posterUrl,
+    required this.localFileName,
+    required this.quality,
+    required this.totalBytes,
+    required this.downloadedBytes,
+    required this.isCompleted,
+    required this.isPaused,
+    required this.ambientColor,
+    this.watchedCompleted = false,
+  });
+
+  final String id;
+  final String titleId;
+  final String title;
+  final String subtitle;
+  final String posterUrl;
+  final String localFileName;
+  final String quality;
+  final int totalBytes;
+  final int downloadedBytes;
+  final bool isCompleted;
+  final bool isPaused;
+  final Color ambientColor;
+  final bool watchedCompleted;
+
+  double get progress =>
+      totalBytes <= 0 ? 0.0 : (downloadedBytes / totalBytes).clamp(0.0, 1.0);
+
+  String get sizeLabel {
+    final mb = totalBytes / (1024 * 1024);
+    if (mb >= 1024) {
+      return '${(mb / 1024).toStringAsFixed(1)} GB';
+    }
+    return '${mb.toStringAsFixed(0)} MB';
+  }
+
+  VaultDownloadItem copyWith({
+    int? totalBytes,
+    int? downloadedBytes,
+    bool? isCompleted,
+    bool? isPaused,
+    bool? watchedCompleted,
+  }) {
+    return VaultDownloadItem(
+      id: id,
+      titleId: titleId,
+      title: title,
+      subtitle: subtitle,
+      posterUrl: posterUrl,
+      localFileName: localFileName,
+      quality: quality,
+      totalBytes: totalBytes ?? this.totalBytes,
+      downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+      isCompleted: isCompleted ?? this.isCompleted,
+      isPaused: isPaused ?? this.isPaused,
+      ambientColor: ambientColor,
+      watchedCompleted: watchedCompleted ?? this.watchedCompleted,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'titleId': titleId,
+        'title': title,
+        'subtitle': subtitle,
+        'posterUrl': posterUrl,
+        'localFileName': localFileName,
+        'quality': quality,
+        'totalBytes': totalBytes,
+        'downloadedBytes': downloadedBytes,
+        'isCompleted': isCompleted,
+        'isPaused': isPaused,
+        'ambientColor': ambientColor.toARGB32(),
+        'watchedCompleted': watchedCompleted,
+      };
+
+  factory VaultDownloadItem.fromJson(Map<String, dynamic> json) {
+    return VaultDownloadItem(
+      id: json['id'] as String,
+      titleId: json['titleId'] as String,
+      title: json['title'] as String,
+      subtitle: json['subtitle'] as String,
+      posterUrl: json['posterUrl'] as String,
+      localFileName: json['localFileName'] as String,
+      quality: json['quality'] as String? ?? '1080p',
+      totalBytes: (json['totalBytes'] as num?)?.toInt() ?? 0,
+      downloadedBytes: (json['downloadedBytes'] as num?)?.toInt() ?? 0,
+      isCompleted: json['isCompleted'] as bool? ?? false,
+      isPaused: json['isPaused'] as bool? ?? false,
+      ambientColor: Color((json['ambientColor'] as num?)?.toInt() ?? 0xFF8B5CF6),
+      watchedCompleted: json['watchedCompleted'] as bool? ?? false,
+    );
+  }
+}

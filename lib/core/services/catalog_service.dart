@@ -1,0 +1,512 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import '../../models/media_title.dart';
+import '../config/app_config.dart';
+
+/// Hybrid catalog service combining curated 4-category titles (Web Series,
+/// Hollywood, Bollywood, Gujarati) with live public APIs (Internet Archive &
+/// TVMaze), plus optional TMDB enrichment when an API key is provided.
+class CatalogService {
+  CatalogService._();
+  static final CatalogService instance = CatalogService._();
+
+  final Dio _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 7),
+      receiveTimeout: const Duration(seconds: 9),
+    ),
+  );
+
+  List<MediaTitle>? _cachedCatalog;
+
+  Future<List<MediaTitle>> loadCatalog({bool forceRefresh = false}) async {
+    if (_cachedCatalog != null && !forceRefresh) {
+      return _cachedCatalog!;
+    }
+
+    final base = List<MediaTitle>.from(_curatedCatalog);
+
+    // Fetch live open-source public APIs in parallel without blocking UI on errors.
+    final liveResults = await Future.wait([
+      _fetchArchivePublicMovies(),
+      _fetchTvMazeSeries(),
+      if (AppConfig.hasTmdb) _fetchTmdbCategory(MediaCategory.gujarati, 'gu'),
+      if (AppConfig.hasTmdb) _fetchTmdbCategory(MediaCategory.bollywood, 'hi'),
+    ]);
+
+    for (final list in liveResults) {
+      for (final item in list) {
+        if (!base.any((existing) => existing.id == item.id)) {
+          base.add(item);
+        }
+      }
+    }
+
+    _cachedCatalog = base;
+    return base;
+  }
+
+  Future<List<MediaTitle>> _fetchArchivePublicMovies() async {
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>(
+        AppConfig.archiveSearchUrl,
+        queryParameters: {
+          'q': 'mediatype:movies AND collection:feature_films',
+          'fl[]': 'identifier,title,description,year',
+          'sort[]': 'downloads desc',
+          'rows': 4,
+          'page': 1,
+          'output': 'json',
+        },
+      );
+      final docs =
+          (resp.data?['response']?['docs'] as List<dynamic>?) ?? const [];
+      final movies = <MediaTitle>[];
+
+      for (final raw in docs.take(3)) {
+        final doc = raw as Map<String, dynamic>;
+        final id = doc['identifier'] as String?;
+        final title = doc['title'] as String?;
+        if (id == null || title == null) continue;
+        // Skip adult/dark identifiers safely
+        if (title.toLowerCase().contains('sex')) continue;
+
+        final meta = await _dio.get<Map<String, dynamic>>(
+          '${AppConfig.archiveMetadataBase}/$id',
+        );
+        final data = meta.data;
+        if (data == null || data['is_dark'] == true) continue;
+
+        final server = data['server'] as String?;
+        final dir = data['dir'] as String?;
+        final files = (data['files'] as List<dynamic>?) ?? const [];
+        Map<String, dynamic>? mp4File;
+        for (final f in files) {
+          final map = f as Map<String, dynamic>;
+          final name = (map['name'] as String?) ?? '';
+          final size = int.tryParse('${map['size'] ?? 0}') ?? 0;
+          if (name.endsWith('.mp4') && size > 1000000) {
+            mp4File = map;
+            break;
+          }
+        }
+        if (server == null || dir == null || mp4File == null) continue;
+
+        final streamUrl = 'https://$server$dir/${mp4File['name']}';
+        final sizeBytes = int.tryParse('${mp4File['size'] ?? 0}') ?? 300000000;
+        final year = int.tryParse('${doc['year'] ?? 1954}') ?? 1954;
+
+        movies.add(
+          MediaTitle(
+            id: 'ia_$id',
+            title: title,
+            tagline: 'Internet Archive Classic • Direct MP4',
+            overview:
+                (doc['description']?.toString() ??
+                        'Public-domain classic streaming directly via Internet Archive API.')
+                    .replaceAll(RegExp(r'<[^>]*>'), ''),
+            category: MediaCategory.hollywood,
+            languageLabel: 'English',
+            releaseYear: year,
+            rating: 7.9,
+            runtimeMinutes: 74,
+            posterUrl: 'https://archive.org/services/img/$id',
+            backdropUrl: 'https://archive.org/services/img/$id',
+            ambientColor: const Color(0xFF06B6D4),
+            genres: const ['Classic', 'Action', 'Archive.org'],
+            streamUrl: streamUrl,
+            fileSizeMb: (sizeBytes / (1024 * 1024)).round().clamp(40, 1200),
+            chapters: const [
+              VideoChapter(
+                title: 'Opening Credits',
+                startSeconds: 0,
+                sceneColor: Color(0xFF06B6D4),
+              ),
+              VideoChapter(
+                title: 'Rising Chase',
+                startSeconds: 600,
+                sceneColor: Color(0xFFF59E0B),
+              ),
+              VideoChapter(
+                title: 'Final Showdown',
+                startSeconds: 1800,
+                sceneColor: Color(0xFFEF4444),
+              ),
+            ],
+          ),
+        );
+      }
+      return movies;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<MediaTitle>> _fetchTvMazeSeries() async {
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>(
+        '${AppConfig.tvMazeBaseUrl}/shows/1',
+        queryParameters: {'embed': 'episodes'},
+      );
+      final data = resp.data;
+      if (data == null) return const [];
+      final image = (data['image'] as Map<String, dynamic>?)?['original']
+              as String? ??
+          'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=800';
+      final rawEps =
+          (data['_embedded']?['episodes'] as List<dynamic>?) ?? const [];
+
+      final episodes = rawEps.take(5).map((e) {
+        final ep = e as Map<String, dynamic>;
+        final epImg =
+            (ep['image'] as Map<String, dynamic>?)?['medium'] as String? ??
+                image;
+        return EpisodeItem(
+          id: 'tvm_${ep['id']}',
+          seasonNumber: (ep['season'] as num?)?.toInt() ?? 1,
+          episodeNumber: (ep['number'] as num?)?.toInt() ?? 1,
+          title: ep['name'] as String? ?? 'Episode',
+          overview: ((ep['summary'] as String?) ?? '')
+              .replaceAll(RegExp(r'<[^>]*>'), ''),
+          stillUrl: epImg,
+          runtimeMinutes: (ep['runtime'] as num?)?.toInt() ?? 45,
+          streamUrl: _sampleStreams[0],
+          fileSizeMb: 280,
+        );
+      }).toList();
+
+      return [
+        MediaTitle(
+          id: 'tvmaze_${data['id']}',
+          title: (data['name'] as String? ?? 'Under the Dome').toUpperCase(),
+          tagline: 'Synced Live via TVMaze API',
+          overview: ((data['summary'] as String?) ?? '')
+              .replaceAll(RegExp(r'<[^>]*>'), ''),
+          category: MediaCategory.webSeries,
+          languageLabel: data['language'] as String? ?? 'English',
+          releaseYear: 2026,
+          rating: ((data['rating']?['average'] as num?)?.toDouble()) ?? 7.6,
+          runtimeMinutes: 50,
+          posterUrl: image,
+          backdropUrl: image,
+          ambientColor: const Color(0xFF8B5CF6),
+          genres: ((data['genres'] as List<dynamic>?) ?? const ['Sci-Fi'])
+              .map((g) => g.toString())
+              .toList(),
+          streamUrl: _sampleStreams[0],
+          isSeries: true,
+          fileSizeMb: 340,
+          episodes: episodes,
+        ),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<MediaTitle>> _fetchTmdbCategory(
+    MediaCategory category,
+    String lang,
+  ) async {
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>(
+        '${AppConfig.tmdbBaseUrl}/discover/movie',
+        queryParameters: {
+          'api_key': AppConfig.tmdbApiKey,
+          'with_original_language': lang,
+          'sort_by': 'popularity.desc',
+        },
+      );
+      final results = (resp.data?['results'] as List<dynamic>?) ?? const [];
+      return results.take(4).map((r) {
+        final m = r as Map<String, dynamic>;
+        final poster = m['poster_path'] as String?;
+        final backdrop = m['backdrop_path'] as String?;
+        return MediaTitle(
+          id: 'tmdb_${m['id']}',
+          title: (m['title'] as String? ?? 'Untitled').toUpperCase(),
+          tagline: 'Live Synced from TMDB API',
+          overview: m['overview'] as String? ?? '',
+          category: category,
+          languageLabel: category.label,
+          releaseYear:
+              int.tryParse('${m['release_date']}'.split('-').first) ?? 2026,
+          rating: ((m['vote_average'] as num?)?.toDouble()) ?? 7.5,
+          runtimeMinutes: 124,
+          posterUrl: poster != null
+              ? '${AppConfig.tmdbImageBase}$poster'
+              : _curatedCatalog.first.posterUrl,
+          backdropUrl: backdrop != null
+              ? '${AppConfig.tmdbImageBase}$backdrop'
+              : _curatedCatalog.first.backdropUrl,
+          ambientColor: category == MediaCategory.gujarati
+              ? const Color(0xFFF59E0B)
+              : const Color(0xFFEF4444),
+          genres: [category.label, 'Trending'],
+          streamUrl: _sampleStreams[1],
+          isJustReleased: true,
+        );
+      }).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static const _sampleStreams = [
+    'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+    'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4',
+    'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4',
+    'https://dn600303.us.archive.org/0/items/TheFastandtheFuriousJohnIreland1954goofyrip/TheFastandtheFuriousJohnIreland1954goofyrip_512kb.mp4',
+  ];
+
+  static final List<MediaTitle> _curatedCatalog = [
+    MediaTitle(
+      id: 'rann_of_shadows',
+      title: 'RANN OF SHADOWS',
+      tagline: 'Secrets buried beneath the white desert',
+      overview:
+          'When mysterious signals emerge from the salt flats of Kutch, an investigative journalist and a local ranger uncover an ancient conspiracy stretching across decades.',
+      category: MediaCategory.gujarati,
+      languageLabel: 'Gujarati',
+      releaseYear: 2026,
+      rating: 8.7,
+      runtimeMinutes: 48,
+      posterUrl:
+          'https://images.unsplash.com/photo-1509316785289-025f5b846b35?w=800',
+      backdropUrl:
+          'https://images.unsplash.com/photo-1509316785289-025f5b846b35?w=1200',
+      ambientColor: const Color(0xFFF59E0B),
+      genres: const ['Gujarati', 'Mystery', 'Thriller'],
+      streamUrl: _sampleStreams[2],
+      isSeries: true,
+      isJustReleased: true,
+      fileSizeMb: 640,
+      chapters: const [
+        VideoChapter(
+          title: 'Intro • Salt Horizon',
+          startSeconds: 0,
+          sceneColor: Color(0xFF8B5CF6),
+        ),
+        VideoChapter(
+          title: 'Desert Chase',
+          startSeconds: 18,
+          sceneColor: Color(0xFFF59E0B),
+        ),
+        VideoChapter(
+          title: 'Midnight Signal',
+          startSeconds: 36,
+          sceneColor: Color(0xFFEF4444),
+        ),
+      ],
+      episodes: [
+        EpisodeItem(
+          id: 'ros_1',
+          seasonNumber: 1,
+          episodeNumber: 1,
+          title: 'The Salt Horizon',
+          overview:
+              'An eerie radio transmission from the coastal salt flats changes everything.',
+          stillUrl:
+              'https://images.unsplash.com/photo-1509316785289-025f5b846b35?w=800',
+          runtimeMinutes: 48,
+          streamUrl: _sampleStreams[2],
+          introStartSec: 4,
+          introEndSec: 16,
+          fileSizeMb: 420,
+        ),
+        EpisodeItem(
+          id: 'ros_2',
+          seasonNumber: 1,
+          episodeNumber: 2,
+          title: 'Echoes in the Mist',
+          overview:
+              'Dev and Maya trace the last known coordinates into the foggy marsh.',
+          stillUrl:
+              'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=800',
+          runtimeMinutes: 52,
+          streamUrl: _sampleStreams[1],
+          introStartSec: 4,
+          introEndSec: 16,
+          fileSizeMb: 460,
+        ),
+        EpisodeItem(
+          id: 'ros_3',
+          seasonNumber: 2,
+          episodeNumber: 1,
+          title: 'Crimson Tide',
+          overview:
+              'Season 2 opens as buried secrets surface along the desolate shore.',
+          stillUrl:
+              'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800',
+          runtimeMinutes: 45,
+          streamUrl: _sampleStreams[0],
+          introStartSec: 4,
+          introEndSec: 16,
+          fileSizeMb: 390,
+        ),
+      ],
+    ),
+    MediaTitle(
+      id: 'neon_eclipse',
+      title: 'NEON ECLIPSE',
+      tagline: 'When the grid falls dark, only rebels see',
+      overview:
+          'In a rain-soaked megacity powered by orbital mirrors, three strangers race against a 12-hour blackout engineered to erase an entire district.',
+      category: MediaCategory.hollywood,
+      languageLabel: 'English',
+      releaseYear: 2026,
+      rating: 8.4,
+      runtimeMinutes: 128,
+      posterUrl:
+          'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=800',
+      backdropUrl:
+          'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200',
+      ambientColor: const Color(0xFF8B5CF6),
+      genres: const ['Hollywood', 'Sci-Fi', 'Action'],
+      streamUrl: _sampleStreams[1],
+      isJustReleased: true,
+      fileSizeMb: 820,
+      chapters: const [
+        VideoChapter(
+          title: 'Orbital Intro',
+          startSeconds: 0,
+          sceneColor: Color(0xFF8B5CF6),
+        ),
+        VideoChapter(
+          title: 'Sector 7 Heist',
+          startSeconds: 20,
+          sceneColor: Color(0xFF06B6D4),
+        ),
+        VideoChapter(
+          title: 'Eclipse Finale',
+          startSeconds: 40,
+          sceneColor: Color(0xFFEC4899),
+        ),
+      ],
+    ),
+    MediaTitle(
+      id: 'mumbai_noir',
+      title: 'MUMBAI NOIR',
+      tagline: 'Every alley keeps a score',
+      overview:
+          'A sharp-witted sound recordist accidentally captures a confession on Marine Drive and must outsmart Mumbai’s underworld before dawn.',
+      category: MediaCategory.bollywood,
+      languageLabel: 'Hindi',
+      releaseYear: 2026,
+      rating: 8.9,
+      runtimeMinutes: 142,
+      posterUrl:
+          'https://images.unsplash.com/photo-1514565131-fce0801e5785?w=800',
+      backdropUrl:
+          'https://images.unsplash.com/photo-1514565131-fce0801e5785?w=1200',
+      ambientColor: const Color(0xFFEF4444),
+      genres: const ['Bollywood', 'Thriller', 'Crime'],
+      streamUrl: _sampleStreams[0],
+      isJustReleased: true,
+      fileSizeMb: 760,
+      chapters: const [
+        VideoChapter(
+          title: 'Marine Drive Tape',
+          startSeconds: 0,
+          sceneColor: Color(0xFFEF4444),
+        ),
+        VideoChapter(
+          title: 'Monsoon Pursuit',
+          startSeconds: 15,
+          sceneColor: Color(0xFFF59E0B),
+        ),
+      ],
+    ),
+    MediaTitle(
+      id: 'midnight_signal',
+      title: 'MIDNIGHT SIGNAL',
+      tagline: 'Season 1 • All Episodes Streaming',
+      overview:
+          'A gripping Indian sci-fi web series following an isolated observatory team decoding deep-space pulses.',
+      category: MediaCategory.webSeries,
+      languageLabel: 'Hindi • English',
+      releaseYear: 2026,
+      rating: 8.6,
+      runtimeMinutes: 46,
+      posterUrl:
+          'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800',
+      backdropUrl:
+          'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1200',
+      ambientColor: const Color(0xFF06B6D4),
+      genres: const ['Web Series', 'Sci-Fi', 'Drama'],
+      streamUrl: _sampleStreams[2],
+      isSeries: true,
+      fileSizeMb: 510,
+      episodes: [
+        EpisodeItem(
+          id: 'ms_1',
+          seasonNumber: 1,
+          episodeNumber: 1,
+          title: 'First Frequency',
+          overview: 'The dish locks onto a repeating rhythm at 00:00 IST.',
+          stillUrl:
+              'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800',
+          runtimeMinutes: 46,
+          streamUrl: _sampleStreams[2],
+          fileSizeMb: 380,
+        ),
+        EpisodeItem(
+          id: 'ms_2',
+          seasonNumber: 1,
+          episodeNumber: 2,
+          title: 'Midnight Signal',
+          overview: 'A second signal echoes back from underneath the facility.',
+          stillUrl:
+              'https://images.unsplash.com/photo-1462331940025-496dfbfc7564?w=800',
+          runtimeMinutes: 54,
+          streamUrl: _sampleStreams[1],
+          fileSizeMb: 440,
+        ),
+      ],
+    ),
+    MediaTitle(
+      id: 'agantuk_upcoming',
+      title: 'AGANTUK: PREMIERE',
+      tagline: 'Simultaneous Platform Premiere • Tear Ticket to Unlock',
+      overview:
+          'A gripping Gujarati mystery drama releasing simultaneously in theaters and on CineAura. Tear your digital premiere ticket to unlock full playback!',
+      category: MediaCategory.gujarati,
+      languageLabel: 'Gujarati',
+      releaseYear: 2026,
+      rating: 9.0,
+      runtimeMinutes: 134,
+      posterUrl:
+          'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=800',
+      backdropUrl:
+          'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=1200',
+      ambientColor: const Color(0xFFF59E0B),
+      genres: const ['Gujarati', 'Mystery', 'Premiere'],
+      streamUrl: _sampleStreams[1],
+      isUpcoming: true,
+      releaseCountdownLabel: 'Releasing Today • 8:00 PM',
+      fileSizeMb: 690,
+    ),
+    MediaTitle(
+      id: 'sitaare_bollywood',
+      title: 'CHAKRAVYUH 2026',
+      tagline: 'Upcoming Bollywood Heist Thriller',
+      overview:
+          'Two rival detectives join forces across Jaipur and Mumbai to stop a digital heist synchronized to the stock bell.',
+      category: MediaCategory.bollywood,
+      languageLabel: 'Hindi',
+      releaseYear: 2026,
+      rating: 8.5,
+      runtimeMinutes: 138,
+      posterUrl:
+          'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=800',
+      backdropUrl:
+          'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=1200',
+      ambientColor: const Color(0xFFEC4899),
+      genres: const ['Bollywood', 'Action', 'Thriller'],
+      streamUrl: _sampleStreams[0],
+      isUpcoming: true,
+      releaseCountdownLabel: 'Releasing Friday • 9:00 PM',
+      fileSizeMb: 710,
+    ),
+  ];
+}
