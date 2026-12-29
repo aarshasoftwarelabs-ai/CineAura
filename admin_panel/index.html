@@ -267,7 +267,13 @@
           </button>
 
           <div id="publishMsg" class="msg"></div>
-          <pre id="rlsSqlBox" class="sql"></pre>
+          <div id="rlsSqlWrap" style="display:none;margin-top:10px">
+            <div class="row" style="justify-content:space-between;margin-bottom:6px">
+              <span style="font-size:12px;font-weight:700;color:var(--gold)">Run this SQL once in Supabase SQL Editor:</span>
+              <button class="btn-ghost" style="padding:5px 10px;font-size:11.5px" onclick="copyAdminSql()">Copy SQL</button>
+            </div>
+            <pre id="rlsSqlBox" class="sql" style="display:block;margin-top:0"></pre>
+          </div>
         </div>
       </div>
 
@@ -304,8 +310,16 @@
     let selectedRuntime = 130;
     let currentCategory = 'hollywood';
     let currentSourceType = 'r2_hls';
+    let isSignedIn = false;
 
-    const ADMIN_SQL = `drop policy if exists "Authenticated admins can write titles" on public.titles;\ncreate policy "Authenticated admins can write titles" on public.titles for all to authenticated using (true) with check (true);\n\ndrop policy if exists "Authenticated admins can write video_sources" on public.video_sources;\ncreate policy "Authenticated admins can write video_sources" on public.video_sources for all to authenticated using (true) with check (true);\n\ngrant insert, update, delete on public.titles, public.video_sources to authenticated;`;
+    const ADMIN_SQL = `grant usage on schema public to anon, authenticated;\ngrant select on public.titles, public.seasons, public.episodes, public.video_sources to anon, authenticated;\ngrant select, insert, update, delete on public.watch_progress, public.watchlist, public.release_alerts to authenticated;\n\ndrop policy if exists "Authenticated admins can write titles" on public.titles;\ncreate policy "Authenticated admins can write titles" on public.titles for all to authenticated using (true) with check (true);\n\ndrop policy if exists "Authenticated admins can write video_sources" on public.video_sources;\ncreate policy "Authenticated admins can write video_sources" on public.video_sources for all to authenticated using (true) with check (true);\n\ngrant insert, update, delete on public.titles, public.video_sources to authenticated;`;
+
+    function copyAdminSql() {
+      navigator.clipboard.writeText(ADMIN_SQL);
+      const msg = document.getElementById('publishMsg');
+      msg.className = 'msg ok';
+      msg.textContent = 'Admin SQL copied! Paste in Supabase SQL Editor and click Run.';
+    }
 
     function todayIso() {
       const d = new Date();
@@ -359,7 +373,8 @@
       gc.className = 'pill ' + (s.gcoreReady ? 'ok' : 'warn');
 
       const sb = document.getElementById('badgeSb');
-      sb.textContent = s.signedInEmail ? `Supabase: ${s.signedInEmail}` : (s.supabaseReady ? 'Supabase: Live' : 'Supabase: Missing');
+      isSignedIn = Boolean(s.signedInEmail);
+      sb.textContent = s.signedInEmail ? `Supabase: ${s.signedInEmail}` : (s.supabaseReady ? 'Supabase: Ready (Sign In)' : 'Supabase: Missing');
       sb.className = 'pill ' + (s.supabaseReady ? 'ok' : 'warn');
 
       if (s.r2PublicBaseUrl && !document.getElementById('streamUrl').value) {
@@ -448,7 +463,7 @@
       });
     }
 
-    async function signInSupabase() {
+    async function signInSupabase(silent = false) {
       const email = document.getElementById('sbEmail').value.trim();
       const password = document.getElementById('sbPass').value.trim();
       const msg = document.getElementById('publishMsg');
@@ -458,12 +473,18 @@
       });
       const data = await res.json();
       if (data.ok) {
-        msg.className = 'msg ok';
-        msg.textContent = `Signed in as ${data.email}`;
-        loadStatus();
+        isSignedIn = true;
+        if (!silent) {
+          msg.className = 'msg ok';
+          msg.textContent = `Signed in as ${data.email}`;
+        }
+        await loadStatus();
+        return true;
       } else {
+        isSignedIn = false;
         msg.className = 'msg err';
         msg.textContent = `Sign-in failed: ${JSON.stringify(data.error || data)}`;
+        return false;
       }
     }
 
@@ -473,13 +494,23 @@
       const status = releaseDate > todayIso() ? 'upcoming' : 'released';
       const primaryLang = currentCategory === 'gujarati' ? 'gu' : (currentCategory === 'bollywood' ? 'hi' : (currentCategory === 'hollywood' ? 'en' : selectedOrigLang));
       const msg = document.getElementById('publishMsg');
+      const sqlWrap = document.getElementById('rlsSqlWrap');
       const sqlBox = document.getElementById('rlsSqlBox');
-      sqlBox.style.display = 'none';
+      sqlWrap.style.display = 'none';
 
       if (!title) {
         msg.className = 'msg err';
         msg.textContent = 'Please search TMDB or enter a Title.';
         return;
+      }
+
+      if (!isSignedIn) {
+        const email = document.getElementById('sbEmail').value.trim();
+        const password = document.getElementById('sbPass').value.trim();
+        if (email && password) {
+          const ok = await signInSupabase(true);
+          if (!ok) return;
+        }
       }
 
       const payload = {
@@ -515,12 +546,13 @@
         loadPublishedTitles();
       } else {
         msg.className = 'msg err';
+        const detail = typeof data.message === 'string' ? data.message : JSON.stringify(data.message || data);
         msg.textContent = data.needsRlsPolicy
-          ? 'Supabase permission needed: Sign in above & run this SQL once in Supabase SQL Editor:'
-          : `Error: ${JSON.stringify(data.message || data)}`;
+          ? `Supabase permission needed (${detail}). Make sure you signed in & ran the SQL below once:`
+          : `Error: ${detail}`;
         if (data.needsRlsPolicy) {
           sqlBox.textContent = ADMIN_SQL;
-          sqlBox.style.display = 'block';
+          sqlWrap.style.display = 'block';
         }
       }
     }

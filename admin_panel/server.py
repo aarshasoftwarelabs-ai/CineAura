@@ -257,6 +257,16 @@ class AdminHandler(BaseHTTPRequestHandler):
                 headers["Authorization"] = f"Bearer {_AUTH_SESSION['access_token']}"
             elif not sb_key.startswith("sb_publishable_"):
                 headers["Authorization"] = f"Bearer {sb_key}"
+            else:
+                self._send_json(
+                    401,
+                    {
+                        "ok": False,
+                        "needsRlsPolicy": False,
+                        "message": "Enter your Supabase Admin Email & Password above and click Sign In first.",
+                    },
+                )
+                return
 
             tmdb_id = body.get("tmdb_id")
             title_payload = {
@@ -344,6 +354,16 @@ class AdminHandler(BaseHTTPRequestHandler):
                 headers["Authorization"] = f"Bearer {_AUTH_SESSION['access_token']}"
             elif not sb_key.startswith("sb_publishable_"):
                 headers["Authorization"] = f"Bearer {sb_key}"
+            else:
+                self._send_json(
+                    401,
+                    {
+                        "ok": False,
+                        "needsRlsPolicy": False,
+                        "message": "Enter your Supabase Admin Email & Password above and click Sign In first.",
+                    },
+                )
+                return
             st, res = http_json(
                 f"{sb_url}/rest/v1/titles?id=eq.{urllib.parse.quote(str(tid))}",
                 method="DELETE",

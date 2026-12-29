@@ -98,17 +98,21 @@ alter table public.watch_progress enable row level security;
 alter table public.watchlist enable row level security;
 alter table public.release_alerts enable row level security;
 
+drop policy if exists "Public can read released or upcoming metadata" on public.titles;
 create policy "Public can read released or upcoming metadata"
   on public.titles for select
   using (status in ('released', 'upcoming'));
 
+drop policy if exists "Public can read seasons" on public.seasons;
 create policy "Public can read seasons"
   on public.seasons for select using (true);
 
+drop policy if exists "Public can read released episodes" on public.episodes;
 create policy "Public can read released episodes"
   on public.episodes for select
   using (status = 'released' and release_at <= now());
 
+drop policy if exists "Public can read released video sources" on public.video_sources;
 create policy "Public can read released video sources"
   on public.video_sources for select
   using (
@@ -122,12 +126,15 @@ create policy "Public can read released video sources"
     )
   );
 
+drop policy if exists "Users manage own watch progress" on public.watch_progress;
 create policy "Users manage own watch progress"
   on public.watch_progress for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+drop policy if exists "Users manage own watchlist" on public.watchlist;
 create policy "Users manage own watchlist"
   on public.watchlist for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+drop policy if exists "Users manage own release alerts" on public.release_alerts;
 create policy "Users manage own release alerts"
   on public.release_alerts for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
