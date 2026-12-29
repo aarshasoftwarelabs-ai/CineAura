@@ -1,11 +1,12 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../models/media_title.dart';
 import '../config/app_config.dart';
 
 /// Hybrid catalog service combining curated 4-category titles (Web Series,
 /// Hollywood, Bollywood, Gujarati) with live public APIs (Internet Archive &
-/// TVMaze), plus optional TMDB enrichment when an API key is provided.
+/// TVMaze), plus TMDB & Supabase sync when configured via `env.json`.
 class CatalogService {
   CatalogService._();
   static final CatalogService instance = CatalogService._();
@@ -18,20 +19,60 @@ class CatalogService {
   );
 
   List<MediaTitle>? _cachedCatalog;
+  int tmdbLoadedCount = 0;
+  int supabaseLoadedCount = 0;
+  String? tmdbLastError;
 
   Future<List<MediaTitle>> loadCatalog({bool forceRefresh = false}) async {
     if (_cachedCatalog != null && !forceRefresh) {
       return _cachedCatalog!;
     }
 
+    tmdbLoadedCount = 0;
+    supabaseLoadedCount = 0;
+    tmdbLastError = null;
+
     final base = List<MediaTitle>.from(_curatedCatalog);
 
-    // Fetch live open-source public APIs in parallel without blocking UI on errors.
+    // Fetch live APIs in parallel without blocking UI on network errors.
     final liveResults = await Future.wait([
       _fetchArchivePublicMovies(),
       _fetchTvMazeSeries(),
-      if (AppConfig.hasTmdb) _fetchTmdbCategory(MediaCategory.gujarati, 'gu'),
-      if (AppConfig.hasTmdb) _fetchTmdbCategory(MediaCategory.bollywood, 'hi'),
+      if (AppConfig.hasSupabase) _fetchSupabaseTitles(),
+      if (AppConfig.hasTmdb) ...[
+        _fetchTmdbDiscover(
+          endpoint: 'discover/movie',
+          category: MediaCategory.gujarati,
+          langFilter: 'gu',
+          ambient: const Color(0xFFF59E0B),
+        ),
+        _fetchTmdbDiscover(
+          endpoint: 'discover/movie',
+          category: MediaCategory.bollywood,
+          langFilter: 'hi',
+          ambient: const Color(0xFFEF4444),
+        ),
+        _fetchTmdbDiscover(
+          endpoint: 'discover/movie',
+          category: MediaCategory.hollywood,
+          langFilter: 'en',
+          ambient: const Color(0xFF8B5CF6),
+        ),
+        _fetchTmdbDiscover(
+          endpoint: 'discover/tv',
+          category: MediaCategory.webSeries,
+          langFilter: 'hi|gu|en',
+          ambient: const Color(0xFF06B6D4),
+          isSeries: true,
+        ),
+        _fetchTmdbDiscover(
+          endpoint: 'movie/upcoming',
+          category: MediaCategory.bollywood,
+          region: 'IN',
+          ambient: const Color(0xFFEC4899),
+          isUpcoming: true,
+        ),
+      ],
     ]);
 
     for (final list in liveResults) {
@@ -204,50 +245,124 @@ class CatalogService {
     }
   }
 
-  Future<List<MediaTitle>> _fetchTmdbCategory(
-    MediaCategory category,
-    String lang,
-  ) async {
+  Future<List<MediaTitle>> _fetchSupabaseTitles() async {
+    try {
+      final rows = await Supabase.instance.client
+          .from('titles')
+          .select()
+          .inFilter('status', ['released', 'upcoming'])
+          .order('release_at', ascending: false)
+          .limit(20);
+      final list = (rows as List<dynamic>).map((raw) {
+        final r = raw as Map<String, dynamic>;
+        final catStr = (r['category'] as String?) ?? 'hollywood';
+        final category = MediaCategory.values.firstWhere(
+          (c) => c.slug == catStr,
+          orElse: () => MediaCategory.hollywood,
+        );
+        return MediaTitle(
+          id: 'sb_${r['id']}',
+          title: ((r['title'] as String?) ?? 'Untitled').toUpperCase(),
+          tagline: (r['tagline'] as String?) ?? 'Live from Supabase',
+          overview: (r['overview'] as String?) ?? '',
+          category: category,
+          languageLabel: ((r['original_language'] as String?) ?? 'en').toUpperCase(),
+          releaseYear: 2026,
+          rating: ((r['rating'] as num?)?.toDouble()) ?? 8.0,
+          runtimeMinutes: (r['runtime_minutes'] as num?)?.toInt() ?? 120,
+          posterUrl: (r['poster_url'] as String?) ?? _curatedCatalog.first.posterUrl,
+          backdropUrl:
+              (r['backdrop_url'] as String?) ?? _curatedCatalog.first.backdropUrl,
+          ambientColor: category.index == 4
+              ? const Color(0xFFF59E0B)
+              : const Color(0xFF8B5CF6),
+          genres: ((r['genres'] as List<dynamic>?) ?? [category.label])
+              .map((g) => g.toString())
+              .toList(),
+          streamUrl: _sampleStreams[1],
+          isSeries: r['media_type'] == 'series',
+          isUpcoming: r['status'] == 'upcoming',
+          isJustReleased: r['status'] == 'released',
+        );
+      }).toList();
+      supabaseLoadedCount = list.length;
+      return list;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<MediaTitle>> _fetchTmdbDiscover({
+    required String endpoint,
+    required MediaCategory category,
+    required Color ambient,
+    String? langFilter,
+    String? region,
+    bool isSeries = false,
+    bool isUpcoming = false,
+  }) async {
     try {
       final resp = await _dio.get<Map<String, dynamic>>(
-        '${AppConfig.tmdbBaseUrl}/discover/movie',
+        '${AppConfig.tmdbBaseUrl}/$endpoint',
         queryParameters: {
           'api_key': AppConfig.tmdbApiKey,
-          'with_original_language': lang,
-          'sort_by': 'popularity.desc',
+          'with_original_language': ?langFilter,
+          'region': ?region,
+          if (endpoint.startsWith('discover')) 'sort_by': 'popularity.desc',
         },
       );
       final results = (resp.data?['results'] as List<dynamic>?) ?? const [];
-      return results.take(4).map((r) {
+      final mapped = results.take(5).map((r) {
         final m = r as Map<String, dynamic>;
         final poster = m['poster_path'] as String?;
         final backdrop = m['backdrop_path'] as String?;
+        final rawTitle =
+            (m['title'] as String?) ?? (m['name'] as String?) ?? 'Untitled';
+        final rawDate =
+            (m['release_date'] as String?) ??
+            (m['first_air_date'] as String?) ??
+            '2026';
+        final langCode = (m['original_language'] as String?) ?? 'en';
+        final langDisplay = switch (langCode) {
+          'gu' => 'Gujarati',
+          'hi' => 'Hindi',
+          'en' => 'English',
+          _ => langCode.toUpperCase(),
+        };
+
         return MediaTitle(
-          id: 'tmdb_${m['id']}',
-          title: (m['title'] as String? ?? 'Untitled').toUpperCase(),
-          tagline: 'Live Synced from TMDB API',
-          overview: m['overview'] as String? ?? '',
+          id: 'tmdb_${isSeries ? 'tv' : 'mv'}_${m['id']}',
+          title: rawTitle.toUpperCase(),
+          tagline: 'Synced Live via TMDB API',
+          overview: (m['overview'] as String?)?.isNotEmpty == true
+              ? m['overview'] as String
+              : 'Live discovery metadata fetched from TMDB.',
           category: category,
-          languageLabel: category.label,
-          releaseYear:
-              int.tryParse('${m['release_date']}'.split('-').first) ?? 2026,
+          languageLabel: langDisplay,
+          releaseYear: int.tryParse(rawDate.split('-').first) ?? 2026,
           rating: ((m['vote_average'] as num?)?.toDouble()) ?? 7.5,
-          runtimeMinutes: 124,
+          runtimeMinutes: isSeries ? 45 : 128,
           posterUrl: poster != null
               ? '${AppConfig.tmdbImageBase}$poster'
               : _curatedCatalog.first.posterUrl,
           backdropUrl: backdrop != null
               ? '${AppConfig.tmdbImageBase}$backdrop'
-              : _curatedCatalog.first.backdropUrl,
-          ambientColor: category == MediaCategory.gujarati
-              ? const Color(0xFFF59E0B)
-              : const Color(0xFFEF4444),
-          genres: [category.label, 'Trending'],
-          streamUrl: _sampleStreams[1],
-          isJustReleased: true,
+              : (poster != null
+                  ? '${AppConfig.tmdbImageBase}$poster'
+                  : _curatedCatalog.first.backdropUrl),
+          ambientColor: ambient,
+          genres: [category.label, langDisplay],
+          streamUrl: _sampleStreams[isSeries ? 2 : 1],
+          isSeries: isSeries,
+          isUpcoming: isUpcoming,
+          isJustReleased: !isUpcoming,
+          releaseCountdownLabel: isUpcoming ? 'Release: $rawDate' : '',
         );
       }).toList();
-    } catch (_) {
+      tmdbLoadedCount += mapped.length;
+      return mapped;
+    } catch (e) {
+      tmdbLastError = e.toString();
       return const [];
     }
   }

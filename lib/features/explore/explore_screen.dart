@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/config/app_config.dart';
+import '../../core/services/catalog_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
@@ -58,7 +59,14 @@ class ExploreScreen extends StatelessWidget {
               children: [
                 _statusChip('Internet Archive MP4', active: true),
                 _statusChip('TVMaze Series API', active: true),
-                _statusChip('TMDB Sync', active: AppConfig.hasTmdb),
+                _statusChip(
+                  CatalogService.instance.tmdbLoadedCount > 0
+                      ? 'TMDB (${CatalogService.instance.tmdbLoadedCount} Live)'
+                      : (AppConfig.hasTmdb
+                          ? 'TMDB (Check DNS/Network)'
+                          : 'TMDB Sync'),
+                  active: CatalogService.instance.tmdbLoadedCount > 0,
+                ),
                 _statusChip('Supabase Live', active: AppConfig.hasSupabase),
               ],
             ),
