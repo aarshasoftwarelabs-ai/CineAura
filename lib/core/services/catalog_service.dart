@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../models/media_title.dart';
@@ -6,7 +9,7 @@ import '../config/app_config.dart';
 
 /// Hybrid catalog service combining curated 4-category titles (Web Series,
 /// Hollywood, Bollywood, Gujarati) with live public APIs (Internet Archive &
-/// TVMaze), plus TMDB & Supabase sync when configured via `env.json`.
+/// TVMaze), plus TMDB (with DoH fallback for ISP DNS blocks) & Supabase sync.
 class CatalogService {
   CatalogService._();
   static final CatalogService instance = CatalogService._();
@@ -18,10 +21,90 @@ class CatalogService {
     ),
   );
 
+  Dio? _tmdbDio;
+  String? _resolvedTmdbIp;
   List<MediaTitle>? _cachedCatalog;
   int tmdbLoadedCount = 0;
   int supabaseLoadedCount = 0;
   String? tmdbLastError;
+
+  Future<String?> _resolveTmdbIpViaDoh() async {
+    if (_resolvedTmdbIp != null) return _resolvedTmdbIp;
+
+    // Fast path: check if local DNS returns a real (non-ISP-blocked) IPv4.
+    try {
+      final addrs = await InternetAddress.lookup(
+        'api.themoviedb.org',
+        type: InternetAddressType.IPv4,
+      ).timeout(const Duration(seconds: 2));
+      final blocked = addrs.any(
+        (a) =>
+            a.address == '49.44.79.236' ||
+            a.address.startsWith('127.') ||
+            a.address == '0.0.0.0',
+      );
+      if (!blocked && addrs.isNotEmpty) {
+        _resolvedTmdbIp = addrs.first.address;
+        return _resolvedTmdbIp;
+      }
+    } catch (_) {}
+
+    // Fallback: resolve via standard DNS-over-HTTPS (Google -> Cloudflare).
+    const dohEndpoints = [
+      'https://dns.google/resolve?name=api.themoviedb.org&type=A',
+      'https://cloudflare-dns.com/dns-query?name=api.themoviedb.org&type=A',
+    ];
+    for (final url in dohEndpoints) {
+      try {
+        final resp = await _dio.get<dynamic>(
+          url,
+          options: Options(headers: const {'accept': 'application/dns-json'}),
+        );
+        final data = resp.data is String
+            ? jsonDecode(resp.data as String) as Map<String, dynamic>
+            : resp.data as Map<String, dynamic>;
+        final answers = (data['Answer'] as List<dynamic>?) ?? const [];
+        for (final ans in answers) {
+          final map = ans as Map<String, dynamic>;
+          if (map['type'] == 1 && map['data'] is String) {
+            _resolvedTmdbIp = map['data'] as String;
+            return _resolvedTmdbIp;
+          }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  Future<Dio> _getTmdbClient() async {
+    if (_tmdbDio != null) return _tmdbDio!;
+    final resolvedIp = await _resolveTmdbIpViaDoh();
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 8),
+        receiveTimeout: const Duration(seconds: 10),
+      ),
+    );
+    if (resolvedIp != null) {
+      dio.httpClientAdapter = IOHttpClientAdapter(
+        createHttpClient: () {
+          final client = HttpClient();
+          client.connectionFactory = (uri, proxyHost, proxyPort) async {
+            final targetHost =
+                uri.host == 'api.themoviedb.org' ? resolvedIp : uri.host;
+            final task = await Socket.startConnect(targetHost, uri.port);
+            final secure = task.socket.then(
+              (sock) => SecureSocket.secure(sock, host: uri.host),
+            );
+            return ConnectionTask.fromSocket(secure, task.cancel);
+          };
+          return client;
+        },
+      );
+    }
+    _tmdbDio = dio;
+    return dio;
+  }
 
   Future<List<MediaTitle>> loadCatalog({bool forceRefresh = false}) async {
     if (_cachedCatalog != null && !forceRefresh) {
@@ -32,12 +115,8 @@ class CatalogService {
     supabaseLoadedCount = 0;
     tmdbLastError = null;
 
-    final base = List<MediaTitle>.from(_curatedCatalog);
-
     // Fetch live APIs in parallel without blocking UI on network errors.
     final liveResults = await Future.wait([
-      _fetchArchivePublicMovies(),
-      _fetchTvMazeSeries(),
       if (AppConfig.hasSupabase) _fetchSupabaseTitles(),
       if (AppConfig.hasTmdb) ...[
         _fetchTmdbDiscover(
@@ -73,18 +152,35 @@ class CatalogService {
           isUpcoming: true,
         ),
       ],
+      _fetchArchivePublicMovies(),
+      _fetchTvMazeSeries(),
     ]);
 
-    for (final list in liveResults) {
-      for (final item in list) {
-        if (!base.any((existing) => existing.id == item.id)) {
-          base.add(item);
+    // Interleave live TMDB / Supabase / public lists round-robin so "All" shows
+    // a balanced mix of Gujarati, Bollywood, Hollywood, and Web Series up front.
+    final combined = <MediaTitle>[];
+    final maxLen = liveResults.fold<int>(
+      0,
+      (m, list) => list.length > m ? list.length : m,
+    );
+    for (var i = 0; i < maxLen; i++) {
+      for (final list in liveResults) {
+        if (i < list.length) {
+          final item = list[i];
+          if (!combined.any((existing) => existing.id == item.id)) {
+            combined.add(item);
+          }
         }
       }
     }
+    for (final item in _curatedCatalog) {
+      if (!combined.any((existing) => existing.id == item.id)) {
+        combined.add(item);
+      }
+    }
 
-    _cachedCatalog = base;
-    return base;
+    _cachedCatalog = combined;
+    return combined;
   }
 
   Future<List<MediaTitle>> _fetchArchivePublicMovies() async {
@@ -302,7 +398,8 @@ class CatalogService {
     bool isUpcoming = false,
   }) async {
     try {
-      final resp = await _dio.get<Map<String, dynamic>>(
+      final client = await _getTmdbClient();
+      final resp = await client.get<Map<String, dynamic>>(
         '${AppConfig.tmdbBaseUrl}/$endpoint',
         queryParameters: {
           'api_key': AppConfig.tmdbApiKey,

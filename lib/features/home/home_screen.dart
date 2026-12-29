@@ -86,7 +86,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredTitles;
-    final heroList = filtered.take(5).toList();
+    final heroList = filtered.take(8).toList();
     final ambient = _currentAmbientColor(heroList);
     final headerBlurRatio = (_verticalScroll / 140).clamp(0.0, 1.0);
 
