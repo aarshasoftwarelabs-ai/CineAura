@@ -97,26 +97,33 @@ class _DetailScreenState extends State<DetailScreen> {
     if (!mounted) return;
     setState(() => _loadingTrailer = false);
 
-    if (key == null || key.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Official trailer not available on TMDB for this title.'),
-        ),
-      );
-      return;
-    }
+    final fallbackQuery =
+        '${widget.title.title} ${widget.title.releaseYear} ${widget.title.category.label} official trailer';
 
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => YoutubeTrailerPlayerScreen(
           title: widget.title,
           videoId: key,
+          fallbackSearchQuery: fallbackQuery,
           isFullMovie: false,
           audioLabel: _activeAudioTrack.label,
           onWatchFullMovie: _handleWatchTap,
         ),
       ),
     );
+  }
+
+  String _cleanMetadataSummary() {
+    final parts = <String>[
+      '${widget.title.releaseYear}',
+      widget.title.category.label,
+      if (widget.title.languageLabel.toLowerCase() !=
+          widget.title.category.label.toLowerCase())
+        widget.title.languageLabel,
+      widget.title.durationLabel,
+    ];
+    return parts.join(' • ');
   }
 
   @override
@@ -240,7 +247,9 @@ class _DetailScreenState extends State<DetailScreen> {
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
-                                    '${widget.title.rating} ★',
+                                    widget.title.rating > 0
+                                        ? '${widget.title.rating.toStringAsFixed(1)} ★'
+                                        : 'UPCOMING',
                                     style: const TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w800,
@@ -249,7 +258,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                   ),
                                 ),
                                 Text(
-                                  '${widget.title.releaseYear} • ${widget.title.languageLabel} • ${widget.title.category.label} • ${widget.title.durationLabel}',
+                                  _cleanMetadataSummary(),
                                   style: const TextStyle(
                                     fontSize: 12.5,
                                     color: Color(0xFFD1D5DB),
@@ -337,14 +346,15 @@ class _DetailScreenState extends State<DetailScreen> {
                       ),
                     ),
 
-                    // Primary Action Bar (Full Movie + Official Trailer + Download + Watchlist)
+                    // Row 1: Spacious Primary CTAs (Zero Truncation)
                     Row(
                       children: [
                         Expanded(
+                          flex: 3,
                           child: GestureDetector(
                             onTap: _handleWatchTap,
                             child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              height: 48,
                               decoration: BoxDecoration(
                                 gradient: CineAuraTheme.primaryCtaGradient,
                                 borderRadius: BorderRadius.circular(99),
@@ -363,22 +373,20 @@ class _DetailScreenState extends State<DetailScreen> {
                                   const Icon(
                                     Icons.play_arrow_rounded,
                                     color: Colors.black,
+                                    size: 20,
                                   ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      widget.title.isUpcoming &&
-                                              !prefs.isTicketUnlocked(
-                                                widget.title.id,
-                                              )
-                                          ? 'Tear Ticket'
-                                          : 'Watch Movie',
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 14,
-                                        color: Colors.black,
-                                      ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    widget.title.isUpcoming &&
+                                            !prefs.isTicketUnlocked(
+                                              widget.title.id,
+                                            )
+                                        ? 'Tear Ticket'
+                                        : 'Watch Movie',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 14,
+                                      color: Colors.black,
                                     ),
                                   ),
                                 ],
@@ -386,95 +394,131 @@ class _DetailScreenState extends State<DetailScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        GestureDetector(
-                          onTap: _handleTrailerTap,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 14,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(99),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.2),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: GestureDetector(
+                            onTap: _handleTrailerTap,
+                            child: Container(
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.2),
+                                ),
                               ),
-                            ),
-                            child: _loadingTrailer
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Row(
-                                    children: [
-                                      Icon(
-                                        Icons.ondemand_video_rounded,
-                                        size: 18,
-                                        color: CineAuraTheme.goldHighlight,
-                                      ),
-                                      SizedBox(width: 5),
-                                      Text(
-                                        'Trailer',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 13,
+                              child: Center(
+                                child: _loadingTrailer
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
                                           color: Colors.white,
                                         ),
+                                      )
+                                    : const Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Icon(
+                                            Icons.ondemand_video_rounded,
+                                            size: 18,
+                                            color: CineAuraTheme.goldHighlight,
+                                          ),
+                                          SizedBox(width: 6),
+                                          Text(
+                                            'Trailer',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 13.5,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ],
-                                  ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    // Row 2: Evenly Aligned Utility Actions (Download, Watchlist, Notify Me)
+                    Row(
+                      children: [
+                        if (widget.title.isDownloadable) ...[
+                          Expanded(
+                            child: _utilityPill(
+                              icon: dlItem?.isCompleted == true
+                                  ? Icons.check_circle_rounded
+                                  : (dlItem != null && !dlItem.isPaused
+                                      ? Icons.pause_circle_outline_rounded
+                                      : Icons.download_rounded),
+                              iconColor: dlItem?.isCompleted == true
+                                  ? CineAuraTheme.successGreen
+                                  : Colors.white,
+                              label: dlItem?.isCompleted == true
+                                  ? 'Saved'
+                                  : (dlItem != null
+                                      ? '${(dlItem.progress * 100).round()}%'
+                                      : '${widget.title.fileSizeMb} MB'),
+                              progress: (dlItem != null && !dlItem.isCompleted)
+                                  ? dlItem.progress
+                                  : null,
+                              active: dlItem?.isCompleted == true,
+                              onTap: () {
+                                HapticFeedback.mediumImpact();
+                                if (dlItem == null) {
+                                  vault.startDownload(title: widget.title);
+                                } else if (dlItem.isPaused) {
+                                  vault.resumeDownload(widget.title);
+                                } else if (!dlItem.isCompleted) {
+                                  vault.pauseDownload(dlItem.id);
+                                } else {
+                                  widget.onPlay(
+                                    widget.title,
+                                    audioTrack: _activeAudioTrack,
+                                  );
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: _utilityPill(
+                            icon: inList
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            iconColor: inList
+                                ? const Color(0xFFF43F5E)
+                                : Colors.white,
+                            label: inList ? 'Saved' : 'Watchlist',
+                            active: inList,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              prefs.toggleWatchlist(widget.title.id);
+                            },
                           ),
                         ),
                         const SizedBox(width: 8),
-                        if (widget.title.isDownloadable)
-                          _DownloadRingButton(
-                            item: dlItem,
-                            sizeLabel: '${widget.title.fileSizeMb} MB',
+                        Expanded(
+                          child: _utilityPill(
+                            icon: alerted
+                                ? Icons.notifications_active_rounded
+                                : Icons.notifications_none_rounded,
+                            iconColor: alerted
+                                ? CineAuraTheme.goldHighlight
+                                : Colors.white,
+                            label: alerted ? 'Alert Set' : 'Notify Me',
+                            active: alerted,
                             onTap: () {
-                              HapticFeedback.mediumImpact();
-                              if (dlItem == null) {
-                                vault.startDownload(title: widget.title);
-                              } else if (dlItem.isPaused) {
-                                vault.resumeDownload(widget.title);
-                              } else if (!dlItem.isCompleted) {
-                                vault.pauseDownload(dlItem.id);
-                              } else {
-                                widget.onPlay(
-                                  widget.title,
-                                  audioTrack: _activeAudioTrack,
-                                );
-                              }
+                              HapticFeedback.selectionClick();
+                              prefs.toggleReleaseAlert(widget.title.id);
                             },
                           ),
-                        const SizedBox(width: 6),
-                        _circleButton(
-                          icon: inList
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          iconColor:
-                              inList ? const Color(0xFFF43F5E) : Colors.white,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            prefs.toggleWatchlist(widget.title.id);
-                          },
-                        ),
-                        const SizedBox(width: 6),
-                        _circleButton(
-                          icon: alerted
-                              ? Icons.notifications_active_rounded
-                              : Icons.notifications_none_rounded,
-                          iconColor: alerted
-                              ? CineAuraTheme.goldHighlight
-                              : Colors.white,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            prefs.toggleReleaseAlert(widget.title.id);
-                          },
                         ),
                       ],
                     ),
@@ -510,7 +554,7 @@ class _DetailScreenState extends State<DetailScreen> {
                       )
                     else
                       SizedBox(
-                        height: 112,
+                        height: 128,
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
                           itemCount: _cast.length,
@@ -518,19 +562,19 @@ class _DetailScreenState extends State<DetailScreen> {
                           itemBuilder: (context, idx) {
                             final actor = _cast[idx];
                             return SizedBox(
-                              width: 78,
+                              width: 86,
                               child: Column(
                                 children: [
                                   ClipOval(
                                     child: Container(
-                                      width: 60,
-                                      height: 60,
+                                      width: 62,
+                                      height: 62,
                                       color: CineAuraTheme.smokedCharcoal,
                                       child: actor.profileUrl.isNotEmpty
                                           ? PosterImage(
                                               url: actor.profileUrl,
-                                              width: 60,
-                                              height: 60,
+                                              width: 62,
+                                              height: 62,
                                               memCacheWidth: 185,
                                             )
                                           : const Icon(
@@ -543,15 +587,17 @@ class _DetailScreenState extends State<DetailScreen> {
                                   const SizedBox(height: 6),
                                   Text(
                                     actor.name,
-                                    maxLines: 1,
+                                    maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
                                       fontSize: 11.5,
+                                      height: 1.15,
                                       fontWeight: FontWeight.w700,
                                       color: Colors.white,
                                     ),
                                   ),
+                                  const SizedBox(height: 2),
                                   Text(
                                     actor.character,
                                     maxLines: 1,
@@ -782,74 +828,61 @@ class _DetailScreenState extends State<DetailScreen> {
       ),
     );
   }
-}
-
-class _DownloadRingButton extends StatelessWidget {
-  const _DownloadRingButton({
-    required this.item,
-    required this.sizeLabel,
-    required this.onTap,
-  });
-
-  final VaultDownloadItem? item;
-  final String sizeLabel;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final completed = item?.isCompleted ?? false;
-    final active = item != null && !completed;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        GestureDetector(
-          onTap: onTap,
-          child: Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: completed
-                    ? CineAuraTheme.successGreen
-                    : Colors.white.withValues(alpha: 0.2),
-              ),
-            ),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                if (active)
-                  SizedBox(
-                    width: 42,
-                    height: 42,
-                    child: CircularProgressIndicator(
-                      value: item!.progress,
-                      strokeWidth: 2.6,
-                      color: CineAuraTheme.primaryViolet,
-                    ),
-                  ),
-                Icon(
-                  completed
-                      ? Icons.check_rounded
-                      : (active && !item!.isPaused
-                          ? Icons.pause_rounded
-                          : Icons.download_rounded),
-                  size: 20,
-                  color: completed ? CineAuraTheme.successGreen : Colors.white,
-                ),
-              ],
-            ),
+  Widget _utilityPill({
+    required IconData icon,
+    required Color iconColor,
+    required String label,
+    required VoidCallback onTap,
+    double? progress,
+    bool active = false,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 42,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: active
+              ? CineAuraTheme.primaryViolet.withValues(alpha: 0.2)
+              : Colors.white.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: active
+                ? CineAuraTheme.primaryViolet.withValues(alpha: 0.6)
+                : Colors.white.withValues(alpha: 0.14),
           ),
         ),
-        const SizedBox(height: 2),
-        Text(
-          completed
-              ? 'Saved'
-              : (active ? '${(item!.progress * 100).round()}%' : sizeLabel),
-          style: const TextStyle(fontSize: 10, color: Color(0xFF9CA3AF)),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (progress != null)
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  value: progress,
+                  strokeWidth: 2.2,
+                  color: CineAuraTheme.primaryViolet,
+                ),
+              )
+            else
+              Icon(icon, color: iconColor, size: 18),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

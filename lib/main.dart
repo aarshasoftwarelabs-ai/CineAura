@@ -7,6 +7,7 @@ import 'core/services/preferences_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppConfig.load();
 
   await Future.wait([
     PreferencesService.instance.init(),

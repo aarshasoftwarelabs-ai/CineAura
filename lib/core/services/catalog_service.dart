@@ -145,7 +145,14 @@ class CatalogService {
         _fetchTmdbDiscover(
           endpoint: 'discover/tv',
           category: MediaCategory.webSeries,
-          langFilter: 'hi|gu|en',
+          langFilter: 'hi',
+          ambient: const Color(0xFF06B6D4),
+          isSeries: true,
+        ),
+        _fetchTmdbDiscover(
+          endpoint: 'discover/tv',
+          category: MediaCategory.webSeries,
+          langFilter: 'en',
           ambient: const Color(0xFF06B6D4),
           isSeries: true,
         ),
@@ -184,6 +191,9 @@ class CatalogService {
       }
     }
 
+    debugPrint(
+      'CineAura Catalog loaded=${combined.length} | hasTmdb=${AppConfig.hasTmdb} | tmdbLoaded=$tmdbLoadedCount | err=$tmdbLastError',
+    );
     _cachedCatalog = combined;
     return combined;
   }
@@ -590,16 +600,25 @@ class CatalogService {
   }) async {
     try {
       final client = await _getTmdbClient();
-      final resp = await client.get<Map<String, dynamic>>(
-        '${AppConfig.tmdbBaseUrl}/$endpoint',
-        queryParameters: {
-          if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
-          'with_original_language': ?langFilter,
-          'region': ?region,
-          if (endpoint.startsWith('discover')) 'sort_by': 'popularity.desc',
-        },
-      );
-      final results = (resp.data?['results'] as List<dynamic>?) ?? const [];
+      Response<Map<String, dynamic>>? resp;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          resp = await client.get<Map<String, dynamic>>(
+            '${AppConfig.tmdbBaseUrl}/$endpoint',
+            queryParameters: {
+              if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
+              'with_original_language': ?langFilter,
+              'region': ?region,
+              if (endpoint.startsWith('discover')) 'sort_by': 'popularity.desc',
+            },
+          );
+          break;
+        } on DioException {
+          if (attempt == 1) rethrow;
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+      }
+      final results = (resp?.data?['results'] as List<dynamic>?) ?? const [];
       final mapped = results
           .where((r) => (r as Map<String, dynamic>)['poster_path'] != null)
           .take(8)

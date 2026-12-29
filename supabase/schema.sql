@@ -131,6 +131,11 @@ create policy "Users manage own watchlist"
 create policy "Users manage own release alerts"
   on public.release_alerts for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+-- Required Postgres table grants so anon/publishable & authenticated keys can query with RLS
+grant usage on schema public to anon, authenticated;
+grant select on public.titles, public.seasons, public.episodes, public.video_sources to anon, authenticated;
+grant select, insert, update, delete on public.watch_progress, public.watchlist, public.release_alerts to authenticated;
+
 -- Example: How to attach Full Movies & Multi-Audio (Hindi Dubbed + English, or Gujarati-only)
 -- insert into public.titles (title, category, original_language, media_type, poster_url, status)
 -- values ('MY HOLLYWOOD FILM', 'hollywood', 'en', 'movie', 'https://image.tmdb.org/t/p/w780/...', 'released');

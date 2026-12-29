@@ -40,6 +40,15 @@ class CineAuraTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
       ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: smokedCharcoal,
+        contentTextStyle: const TextStyle(color: Colors.white, fontSize: 13),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: glassBorder),
+        ),
+      ),
       textTheme: const TextTheme(
         headlineMedium: TextStyle(
           fontWeight: FontWeight.w800,
