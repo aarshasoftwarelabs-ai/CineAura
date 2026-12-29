@@ -120,7 +120,14 @@ class CatalogService {
     supabaseLoadedCount = 0;
     tmdbLastError = null;
 
-    // Fetch live APIs in parallel without blocking UI on network errors.
+    final now = DateTime.now();
+    final todayStr =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final tomorrow = now.add(const Duration(days: 1));
+    final tomorrowStr =
+        '${tomorrow.year}-${tomorrow.month.toString().padLeft(2, '0')}-${tomorrow.day.toString().padLeft(2, '0')}';
+
+    // Fetch live APIs in parallel (Released + Coming Soon across all 4 categories).
     final liveResults = await Future.wait([
       if (AppConfig.hasSupabase) _fetchSupabaseTitles(),
       if (AppConfig.hasTmdb) ...[
@@ -128,24 +135,28 @@ class CatalogService {
           endpoint: 'discover/movie',
           category: MediaCategory.gujarati,
           langFilter: 'gu',
+          maxReleaseDate: todayStr,
           ambient: const Color(0xFFF59E0B),
         ),
         _fetchTmdbDiscover(
           endpoint: 'discover/movie',
           category: MediaCategory.bollywood,
           langFilter: 'hi',
+          maxReleaseDate: todayStr,
           ambient: const Color(0xFFEF4444),
         ),
         _fetchTmdbDiscover(
           endpoint: 'discover/movie',
           category: MediaCategory.hollywood,
           langFilter: 'en',
+          maxReleaseDate: todayStr,
           ambient: const Color(0xFF8B5CF6),
         ),
         _fetchTmdbDiscover(
           endpoint: 'discover/tv',
           category: MediaCategory.webSeries,
           langFilter: 'hi',
+          maxReleaseDate: todayStr,
           ambient: const Color(0xFF06B6D4),
           isSeries: true,
         ),
@@ -153,14 +164,36 @@ class CatalogService {
           endpoint: 'discover/tv',
           category: MediaCategory.webSeries,
           langFilter: 'en',
+          maxReleaseDate: todayStr,
           ambient: const Color(0xFF06B6D4),
           isSeries: true,
         ),
+        // Coming Soon movies across Gujarati, Hindi, and English
         _fetchTmdbDiscover(
-          endpoint: 'movie/upcoming',
+          endpoint: 'discover/movie',
+          category: MediaCategory.gujarati,
+          langFilter: 'gu',
+          minReleaseDate: tomorrowStr,
+          sortBy: 'primary_release_date.asc',
+          ambient: const Color(0xFFF59E0B),
+          isUpcoming: true,
+        ),
+        _fetchTmdbDiscover(
+          endpoint: 'discover/movie',
           category: MediaCategory.bollywood,
-          region: 'IN',
+          langFilter: 'hi',
+          minReleaseDate: tomorrowStr,
+          sortBy: 'popularity.desc',
           ambient: const Color(0xFFEC4899),
+          isUpcoming: true,
+        ),
+        _fetchTmdbDiscover(
+          endpoint: 'discover/movie',
+          category: MediaCategory.hollywood,
+          langFilter: 'en',
+          minReleaseDate: tomorrowStr,
+          sortBy: 'popularity.desc',
+          ambient: const Color(0xFF8B5CF6),
           isUpcoming: true,
         ),
       ],
@@ -546,6 +579,16 @@ class CatalogService {
             ? tracks.where((t) => t.languageCode == 'gu').toList()
             : tracks;
 
+        final rawReleaseAt = r['release_at'] as String?;
+        final parsedDate =
+            rawReleaseAt != null ? DateTime.tryParse(rawReleaseAt) : null;
+        final now = DateTime.now();
+        final today = DateTime(now.year, now.month, now.day);
+        final upcomingByDate = parsedDate != null
+            ? DateTime(parsedDate.year, parsedDate.month, parsedDate.day)
+                .isAfter(today)
+            : (r['status'] == 'upcoming');
+
         return MediaTitle(
           id: 'sb_${r['id']}',
           title: ((r['title'] as String?) ?? 'Untitled').toUpperCase(),
@@ -557,7 +600,7 @@ class CatalogService {
               : (category == MediaCategory.hollywood
                   ? 'Hindi Dubbed • English'
                   : ((r['original_language'] as String?) ?? 'hi').toUpperCase()),
-          releaseYear: 2026,
+          releaseYear: parsedDate?.year ?? 2026,
           rating: ((r['rating'] as num?)?.toDouble()) ?? 8.0,
           runtimeMinutes: (r['runtime_minutes'] as num?)?.toInt() ?? 120,
           posterUrl: (r['poster_url'] as String?) ?? _curatedCatalog.first.posterUrl,
@@ -578,8 +621,9 @@ class CatalogService {
           audioTracks: filteredTracks,
           isDownloadable: downloadable,
           isSeries: r['media_type'] == 'series',
-          isUpcoming: r['status'] == 'upcoming',
-          isJustReleased: r['status'] == 'released',
+          isUpcoming: upcomingByDate,
+          isJustReleased: !upcomingByDate,
+          releaseDate: parsedDate,
         );
       }).toList();
       supabaseLoadedCount = list.length;
@@ -595,12 +639,17 @@ class CatalogService {
     required Color ambient,
     String? langFilter,
     String? region,
+    String? maxReleaseDate,
+    String? minReleaseDate,
+    String sortBy = 'popularity.desc',
     bool isSeries = false,
     bool isUpcoming = false,
   }) async {
     try {
       final client = await _getTmdbClient();
       Response<Map<String, dynamic>>? resp;
+      final dateKeyMax = isSeries ? 'first_air_date.lte' : 'primary_release_date.lte';
+      final dateKeyMin = isSeries ? 'first_air_date.gte' : 'primary_release_date.gte';
       for (var attempt = 0; attempt < 2; attempt++) {
         try {
           resp = await client.get<Map<String, dynamic>>(
@@ -609,7 +658,9 @@ class CatalogService {
               if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
               'with_original_language': ?langFilter,
               'region': ?region,
-              if (endpoint.startsWith('discover')) 'sort_by': 'popularity.desc',
+              dateKeyMax: ?maxReleaseDate,
+              dateKeyMin: ?minReleaseDate,
+              if (endpoint.startsWith('discover')) 'sort_by': sortBy,
             },
           );
           break;
@@ -619,6 +670,9 @@ class CatalogService {
         }
       }
       final results = (resp?.data?['results'] as List<dynamic>?) ?? const [];
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+
       final mapped = results
           .where((r) => (r as Map<String, dynamic>)['poster_path'] != null)
           .take(8)
@@ -631,7 +685,13 @@ class CatalogService {
         final rawDate =
             (m['release_date'] as String?) ??
             (m['first_air_date'] as String?) ??
-            '2026';
+            '';
+        final parsedDate = rawDate.isNotEmpty ? DateTime.tryParse(rawDate) : null;
+        final computedUpcoming = parsedDate != null
+            ? DateTime(parsedDate.year, parsedDate.month, parsedDate.day)
+                .isAfter(today)
+            : isUpcoming;
+
         final langCode = (m['original_language'] as String?) ?? 'en';
         final langDisplay = switch (langCode) {
           'gu' => 'Gujarati',
@@ -645,14 +705,16 @@ class CatalogService {
         return MediaTitle(
           id: 'tmdb_${isSeries ? 'tv' : 'mv'}_${m['id']}',
           title: rawTitle.toUpperCase(),
-          tagline: 'TMDB Official Trailer & Preview',
+          tagline: computedUpcoming
+              ? 'Coming Soon • Mark Your Calendar'
+              : 'Released • Official Trailer & Preview',
           overview: (m['overview'] as String?)?.isNotEmpty == true
               ? m['overview'] as String
               : 'Live discovery metadata fetched from TMDB.',
           category: category,
           languageLabel: langDisplay,
-          releaseYear: int.tryParse(rawDate.split('-').first) ?? 2026,
-          rating: ((m['vote_average'] as num?)?.toDouble()) ?? 7.5,
+          releaseYear: parsedDate?.year ?? 2026,
+          rating: ((m['vote_average'] as num?)?.toDouble()) ?? 0.0,
           runtimeMinutes: isSeries ? 45 : 128,
           posterUrl: poster != null
               ? '${AppConfig.tmdbImageBase}$poster'
@@ -666,9 +728,12 @@ class CatalogService {
           genres: [category.label, langDisplay],
           streamUrl: _sampleStreams[isSeries ? 2 : 1],
           isSeries: isSeries,
-          isUpcoming: isUpcoming,
-          isJustReleased: !isUpcoming,
-          releaseCountdownLabel: isUpcoming ? 'Release: $rawDate' : '',
+          isUpcoming: computedUpcoming,
+          isJustReleased: !computedUpcoming,
+          releaseDate: parsedDate,
+          releaseCountdownLabel: computedUpcoming && parsedDate != null
+              ? 'Releasing $rawDate'
+              : '',
         );
       }).toList();
       tmdbLoadedCount += mapped.length;

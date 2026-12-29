@@ -123,11 +123,87 @@ void main() {
       // Verify tab navigation across Explore, Search, and Vault
       await tester.tap(find.text('Explore'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Explore & Premieres'), findsOneWidget);
+      expect(find.text('Explore & Release Calendar'), findsOneWidget);
 
       await tester.tap(find.text('Vault'));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Encrypted In-App Only'), findsOneWidget);
     },
   );
+
+  test('MediaTitle auto-splits Released vs Coming Soon by releaseDate', () {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final pastDate = today.subtract(const Duration(days: 15));
+    final futureSoon = today.add(const Duration(days: 5));
+    final futureFar = DateTime(today.year + 1, 2, 12);
+
+    final releasedTitle = MediaTitle(
+      id: 'rel_1',
+      title: 'RELEASED HIT',
+      tagline: '',
+      overview: '',
+      category: MediaCategory.bollywood,
+      languageLabel: 'Hindi',
+      releaseYear: pastDate.year,
+      releaseDate: pastDate,
+      rating: 8.43,
+      runtimeMinutes: 140,
+      posterUrl: '',
+      backdropUrl: '',
+      ambientColor: const Color(0xFFF59E0B),
+      genres: const ['Drama'],
+      streamUrl: '',
+      isUpcoming: true, // releaseDate <= today should override or verify date rule
+    );
+    expect(releasedTitle.isReleasedNow, isTrue);
+    expect(releasedTitle.isComingSoon, isFalse);
+    expect(releasedTitle.smartReleaseBadge, equals('8.4 ★'));
+
+    final soonTitle = MediaTitle(
+      id: 'soon_1',
+      title: 'COMING THIS WEEK',
+      tagline: '',
+      overview: '',
+      category: MediaCategory.hollywood,
+      languageLabel: 'Hindi Dubbed • English',
+      releaseYear: futureSoon.year,
+      releaseDate: futureSoon,
+      rating: 0,
+      runtimeMinutes: 125,
+      posterUrl: '',
+      backdropUrl: '',
+      ambientColor: const Color(0xFF8B5CF6),
+      genres: const ['Sci-Fi'],
+      streamUrl: '',
+      isUpcoming: true,
+    );
+    expect(soonTitle.isComingSoon, isTrue);
+    expect(soonTitle.isReleasedNow, isFalse);
+    expect(soonTitle.daysUntilRelease, equals(5));
+    expect(soonTitle.smartReleaseBadge, equals('IN 5 DAYS'));
+    expect(soonTitle.releaseMonthBucket, equals('This Week'));
+
+    final farTitle = MediaTitle(
+      id: 'far_1',
+      title: 'NEXT YEAR EPIC',
+      tagline: '',
+      overview: '',
+      category: MediaCategory.gujarati,
+      languageLabel: 'Gujarati',
+      releaseYear: futureFar.year,
+      releaseDate: futureFar,
+      rating: 0,
+      runtimeMinutes: 130,
+      posterUrl: '',
+      backdropUrl: '',
+      ambientColor: const Color(0xFFF59E0B),
+      genres: const ['Action'],
+      streamUrl: '',
+      isUpcoming: true,
+    );
+    expect(farTitle.isComingSoon, isTrue);
+    expect(farTitle.formattedReleaseDate, equals('12 FEB ${futureFar.year}'));
+    expect(farTitle.releaseMonthBucket, equals('FEB ${futureFar.year}'));
+  });
 }

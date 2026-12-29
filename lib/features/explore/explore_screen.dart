@@ -6,11 +6,12 @@ import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
 import '../../widgets/poster_image.dart';
-import '../../widgets/ticket_tear_dialog.dart';
+import '../player/youtube_trailer_player_screen.dart';
 
-/// Explore & Simultaneous Releases tab featuring live release countdowns,
-/// "Notify Me" alert toggles, 3D Ticket Tear premiere unlocks, and API sync status.
-class ExploreScreen extends StatelessWidget {
+/// Explore & Release Calendar tab featuring a chronological Coming Soon timeline
+/// grouped by release month ("This Week", "FEB 2027", ...), live trailer previews,
+/// "Notify Me" release alerts, and released titles below.
+class ExploreScreen extends StatefulWidget {
   const ExploreScreen({
     super.key,
     required this.catalog,
@@ -23,9 +24,52 @@ class ExploreScreen extends StatelessWidget {
   final void Function(MediaTitle title) onPlayTitle;
 
   @override
+  State<ExploreScreen> createState() => _ExploreScreenState();
+}
+
+class _ExploreScreenState extends State<ExploreScreen> {
+  String? _loadingTrailerId;
+
+  Future<void> _handleTrailerTap(MediaTitle title) async {
+    if (_loadingTrailerId != null) return;
+    HapticFeedback.selectionClick();
+    setState(() => _loadingTrailerId = title.id);
+    final key = await CatalogService.instance.fetchTmdbTrailerKey(title);
+    if (!mounted) return;
+    setState(() => _loadingTrailerId = null);
+
+    final fallbackQuery =
+        '${title.title} ${title.releaseYear} ${title.category.label} official trailer';
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => YoutubeTrailerPlayerScreen(
+          title: title,
+          videoId: key,
+          fallbackSearchQuery: fallbackQuery,
+          isFullMovie: false,
+          audioLabel: title.effectiveAudioTracks.first.label,
+          onWatchFullMovie: () => widget.onPlayTitle(title),
+        ),
+      ),
+    );
+  }
+
+  Map<String, List<MediaTitle>> _groupByMonthBucket(List<MediaTitle> items) {
+    final map = <String, List<MediaTitle>>{};
+    for (final item in items) {
+      final key = item.releaseMonthBucket;
+      map.putIfAbsent(key, () => []).add(item);
+    }
+    return map;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final upcoming = catalog.where((m) => m.isUpcoming).toList();
-    final released = catalog.where((m) => !m.isUpcoming).toList();
+    final comingSoon = widget.catalog.where((m) => m.isComingSoon).toList()
+      ..sort((a, b) => a.daysUntilRelease.compareTo(b.daysUntilRelease));
+    final released = widget.catalog.where((m) => m.isReleasedNow).toList();
+    final groupedUpcoming = _groupByMonthBucket(comingSoon);
     final prefs = PreferencesService.instance;
 
     return AnimatedBuilder(
@@ -40,7 +84,7 @@ class ExploreScreen extends StatelessWidget {
           ),
           children: [
             const Text(
-              'Explore & Premieres',
+              'Explore & Release Calendar',
               style: TextStyle(
                 fontSize: 24,
                 fontWeight: FontWeight.w900,
@@ -49,7 +93,7 @@ class ExploreScreen extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Simultaneous platform releases & live free API feeds.',
+              'Auto-sorted upcoming releases with exact dates, trailers & alerts.',
               style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF)),
             ),
             const SizedBox(height: 14),
@@ -71,23 +115,270 @@ class ExploreScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 22),
-            const Text(
-              'Simultaneous Releases (Tear Ticket to Unlock)',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
+            Row(
+              children: [
+                const Flexible(
+                  child: Text(
+                    'Coming Soon • Mark Your Calendar',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: CineAuraTheme.accentAmber.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(
+                      color: CineAuraTheme.accentAmber.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Text(
+                    '${comingSoon.length} Upcoming',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: CineAuraTheme.goldHighlight,
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
-            ...upcoming.map((title) {
-              final unlocked = prefs.isTicketUnlocked(title.id);
-              final alerted = prefs.hasReleaseAlert(title.id);
-              return Container(
-                margin: const EdgeInsets.only(bottom: 14),
+            if (comingSoon.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: CineAuraTheme.smokedCharcoal,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.08),
+                  ),
+                ),
+                child: const Text(
+                  'No upcoming releases found right now. Pull down on Home to refresh TMDB & Supabase feeds.',
+                  style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF)),
+                ),
+              )
+            else
+              ...groupedUpcoming.entries.expand((entry) {
+                final bucket = entry.key;
+                final items = entry.value;
+                return [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, bottom: 10),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: CineAuraTheme.goldHighlight,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          bucket.toUpperCase(),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.1,
+                            color: CineAuraTheme.goldHighlight,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ...items.map((title) {
+                    final alerted = prefs.hasReleaseAlert(title.id);
+                    final isLoadingThis = _loadingTrailerId == title.id;
+                    return _buildTimelineItem(
+                      title: title,
+                      alerted: alerted,
+                      loadingTrailer: isLoadingThis,
+                      onToggleAlert: () {
+                        HapticFeedback.selectionClick();
+                        prefs.toggleReleaseAlert(title.id);
+                      },
+                    );
+                  }),
+                ];
+              }),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const Flexible(
+                  child: Text(
+                    'Now Released • Ready to Stream',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${released.length}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: CineAuraTheme.successGreen,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ...released.map(
+              (m) => ListTile(
+                onTap: () => widget.onOpenDetail(m),
+                contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                leading: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: PosterImage(
+                    url: m.posterUrl,
+                    width: 54,
+                    height: 76,
+                    memCacheWidth: 200,
+                  ),
+                ),
+                title: Text(
+                  m.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                    fontSize: 14,
+                  ),
+                ),
+                subtitle: Text(
+                  '${m.category.label} • ${m.formattedReleaseDate} • ${m.rating > 0 ? '${m.rating.toStringAsFixed(1)} ★' : 'NEW'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF9CA3AF),
+                  ),
+                ),
+                trailing: const Icon(
+                  Icons.chevron_right_rounded,
+                  color: Colors.white54,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildTimelineItem({
+    required MediaTitle title,
+    required bool alerted,
+    required bool loadingTrailer,
+    required VoidCallback onToggleAlert,
+  }) {
+    final rel = title.releaseDate;
+    final monthStr = rel != null
+        ? const [
+            'JAN',
+            'FEB',
+            'MAR',
+            'APR',
+            'MAY',
+            'JUN',
+            'JUL',
+            'AUG',
+            'SEP',
+            'OCT',
+            'NOV',
+            'DEC',
+          ][rel.month - 1]
+        : 'TBA';
+    final dayStr = rel != null ? '${rel.day}'.padLeft(2, '0') : '--';
+    final yearStr = rel != null ? '${rel.year}' : '${title.releaseYear}';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Left Date Column
+          SizedBox(
+            width: 52,
+            child: Column(
+              children: [
+                Text(
+                  monthStr,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF9CA3AF),
+                  ),
+                ),
+                Text(
+                  dayStr,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                    height: 1.05,
+                  ),
+                ),
+                Text(
+                  yearStr,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: Color(0xFF9CA3AF),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: CineAuraTheme.accentAmber.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    title.daysUntilRelease <= 1
+                        ? title.smartReleaseBadge
+                        : '${title.daysUntilRelease}d',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      color: CineAuraTheme.goldHighlight,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          // Right Timeline Card
+          Expanded(
+            child: GestureDetector(
+              onTap: () => widget.onOpenDetail(title),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: CineAuraTheme.smokedCharcoal,
+                  borderRadius: BorderRadius.circular(18),
                   border: Border.all(
                     color: title.ambientColor.withValues(alpha: 0.35),
                   ),
@@ -97,7 +388,7 @@ class ExploreScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     SizedBox(
-                      height: 148,
+                      height: 142,
                       width: double.infinity,
                       child: Stack(
                         fit: StackFit.expand,
@@ -123,26 +414,46 @@ class ExploreScreen extends StatelessWidget {
                             left: 10,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
+                                horizontal: 9,
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.65),
+                                color: Colors.black.withValues(alpha: 0.72),
                                 borderRadius: BorderRadius.circular(99),
                                 border: Border.all(
                                   color: CineAuraTheme.accentAmber.withValues(
-                                    alpha: 0.6,
+                                    alpha: 0.65,
                                   ),
                                 ),
                               ),
                               child: Text(
-                                title.releaseCountdownLabel.isNotEmpty
-                                    ? title.releaseCountdownLabel
-                                    : 'Upcoming Premiere',
+                                'COMING • ${title.smartReleaseBadge}',
                                 style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
                                   color: CineAuraTheme.goldHighlight,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 10,
+                            right: 10,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.65),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                title.category.label,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
                                 ),
                               ),
                             ),
@@ -151,85 +462,86 @@ class ExploreScreen extends StatelessWidget {
                       ),
                     ),
                     Padding(
-                      padding: const EdgeInsets.all(14),
+                      padding: const EdgeInsets.all(13),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             title.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 17,
+                              fontSize: 16,
                               fontWeight: FontWeight.w800,
                               color: Colors.white,
                             ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${title.languageLabel} • Releases ${title.formattedReleaseDate}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: CineAuraTheme.goldHighlight,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
                           Text(
                             title.overview,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 12.5,
+                              fontSize: 12,
                               color: Color(0xFFB8BECB),
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 11),
                           Row(
                             children: [
                               Expanded(
                                 child: GestureDetector(
-                                  onTap: () async {
-                                    if (!unlocked) {
-                                      final ok = await showTicketTearDialog(
-                                        context: context,
-                                        title: title,
-                                      );
-                                      if (!ok) return;
-                                      await prefs.unlockTicket(title.id);
-                                    }
-                                    onPlayTitle(title);
-                                  },
+                                  onTap: () => _handleTrailerTap(title),
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
-                                      vertical: 11,
+                                      vertical: 10,
                                     ),
                                     decoration: BoxDecoration(
-                                      gradient: unlocked
-                                          ? CineAuraTheme.primaryCtaGradient
-                                          : null,
-                                      color: unlocked
-                                          ? null
-                                          : Colors.white.withValues(
-                                              alpha: 0.12,
-                                            ),
-                                      borderRadius: BorderRadius.circular(14),
+                                      gradient:
+                                          CineAuraTheme.primaryCtaGradient,
+                                      borderRadius: BorderRadius.circular(12),
                                     ),
                                     alignment: Alignment.center,
-                                    child: Text(
-                                      unlocked
-                                          ? '▶ Watch Premiere Now'
-                                          : '🎟️ Tear Ticket & Watch',
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: unlocked
-                                            ? Colors.black
-                                            : Colors.white,
-                                      ),
-                                    ),
+                                    child: loadingTrailer
+                                        ? const SizedBox(
+                                            width: 15,
+                                            height: 15,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.black,
+                                            ),
+                                          )
+                                        : const Text(
+                                            '▶ Watch Trailer',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w900,
+                                              color: Colors.black,
+                                            ),
+                                          ),
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 10),
+                              const SizedBox(width: 8),
                               GestureDetector(
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  prefs.toggleReleaseAlert(title.id);
-                                },
+                                onTap: onToggleAlert,
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 11,
+                                    horizontal: 12,
+                                    vertical: 10,
                                   ),
                                   decoration: BoxDecoration(
                                     color: alerted
@@ -237,7 +549,7 @@ class ExploreScreen extends StatelessWidget {
                                             alpha: 0.22,
                                           )
                                         : Colors.white.withValues(alpha: 0.08),
-                                    borderRadius: BorderRadius.circular(14),
+                                    borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
                                       color: alerted
                                           ? CineAuraTheme.accentAmber
@@ -247,21 +559,22 @@ class ExploreScreen extends StatelessWidget {
                                     ),
                                   ),
                                   child: Row(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Icon(
                                         alerted
                                             ? Icons.notifications_active_rounded
                                             : Icons.notifications_none_rounded,
-                                        size: 17,
+                                        size: 16,
                                         color: alerted
                                             ? CineAuraTheme.goldHighlight
                                             : Colors.white,
                                       ),
-                                      const SizedBox(width: 5),
+                                      const SizedBox(width: 4),
                                       Text(
                                         alerted ? 'Alert Set' : 'Notify Me',
                                         style: const TextStyle(
-                                          fontSize: 12,
+                                          fontSize: 11.5,
                                           fontWeight: FontWeight.w700,
                                           color: Colors.white,
                                         ),
@@ -277,57 +590,11 @@ class ExploreScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-              );
-            }),
-            const SizedBox(height: 10),
-            const Text(
-              'Now Streaming Across All 4 Worlds',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
               ),
             ),
-            const SizedBox(height: 12),
-            ...released.map(
-              (m) => ListTile(
-                onTap: () => onOpenDetail(m),
-                contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                leading: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: PosterImage(
-                    url: m.posterUrl,
-                    width: 54,
-                    height: 76,
-                    memCacheWidth: 200,
-                  ),
-                ),
-                title: Text(
-                  m.title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                    fontSize: 14,
-                  ),
-                ),
-                subtitle: Text(
-                  '${m.category.label} • ${m.languageLabel} • ${m.rating > 0 ? '${m.rating.toStringAsFixed(1)} ★' : 'NEW'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF9CA3AF),
-                  ),
-                ),
-                trailing: const Icon(
-                  Icons.chevron_right_rounded,
-                  color: Colors.white54,
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+          ),
+        ],
+      ),
     );
   }
 

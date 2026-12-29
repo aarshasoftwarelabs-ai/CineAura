@@ -37,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final ScrollController _scrollCtrl = ScrollController();
 
   MediaCategory _selectedCategory = MediaCategory.all;
+  ReleaseStatusFilter _releaseFilter = ReleaseStatusFilter.all;
   double _heroPageOffset = 0.0;
   double _verticalScroll = 0.0;
 
@@ -64,10 +65,32 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   List<MediaTitle> get _filteredTitles {
-    if (_selectedCategory == MediaCategory.all) return widget.catalog;
-    return widget.catalog
-        .where((m) => m.category == _selectedCategory)
-        .toList();
+    return widget.catalog.where((m) {
+      if (_selectedCategory != MediaCategory.all &&
+          m.category != _selectedCategory) {
+        return false;
+      }
+      if (_releaseFilter == ReleaseStatusFilter.released && !m.isReleasedNow) {
+        return false;
+      }
+      if (_releaseFilter == ReleaseStatusFilter.comingSoon && !m.isComingSoon) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<MediaTitle> get _comingSoonSorted {
+    final list = widget.catalog.where((m) {
+      if (!m.isComingSoon) return false;
+      if (_selectedCategory != MediaCategory.all &&
+          m.category != _selectedCategory) {
+        return false;
+      }
+      return true;
+    }).toList();
+    list.sort((a, b) => a.daysUntilRelease.compareTo(b.daysUntilRelease));
+    return list;
   }
 
   Color _currentAmbientColor(List<MediaTitle> heroList) {
@@ -138,9 +161,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildContinueWatchingRow(),
-                    const SizedBox(height: 22),
-                    if (_selectedCategory == MediaCategory.all) ...[
+                    _buildReleaseFilterToggle(),
+                    const SizedBox(height: 18),
+                    if (_releaseFilter != ReleaseStatusFilter.comingSoon) ...[
+                      _buildContinueWatchingRow(),
+                      const SizedBox(height: 22),
+                    ],
+                    if (_releaseFilter == ReleaseStatusFilter.comingSoon) ...[
+                      _buildSectionTitle(
+                        'Coming Soon • Release Dates',
+                        badge: 'UPCOMING',
+                      ),
+                      const SizedBox(height: 12),
+                      _buildPosterRail(_comingSoonSorted, showRank: false),
+                    ] else if (_selectedCategory == MediaCategory.all) ...[
                       _buildCategoryRail(
                         title: 'Gujarati Cinema',
                         category: MediaCategory.gujarati,
@@ -161,22 +195,48 @@ class _HomeScreenState extends State<HomeScreen> {
                         category: MediaCategory.webSeries,
                         badge: 'SERIES',
                       ),
+                      if (_releaseFilter == ReleaseStatusFilter.all &&
+                          _comingSoonSorted.isNotEmpty) ...[
+                        _buildSectionTitle(
+                          'Coming Soon • Mark Your Calendar',
+                          badge: 'DATES',
+                        ),
+                        const SizedBox(height: 12),
+                        _buildPosterRail(_comingSoonSorted, showRank: false),
+                        const SizedBox(height: 22),
+                      ],
                     ] else ...[
                       _buildSectionTitle(
-                        '${_selectedCategory.label} Spotlight',
-                        badge: 'LIVE SYNC',
+                        '${_selectedCategory.label} • Released',
+                        badge: 'NOW STREAMING',
                       ),
                       const SizedBox(height: 12),
                       _buildPosterRail(
-                        filtered.isEmpty ? widget.catalog : filtered,
+                        filtered.where((m) => m.isReleasedNow).toList(),
                         showRank: false,
                       ),
+                      if (_releaseFilter == ReleaseStatusFilter.all &&
+                          _comingSoonSorted.isNotEmpty) ...[
+                        const SizedBox(height: 22),
+                        _buildSectionTitle(
+                          '${_selectedCategory.label} • Coming Soon',
+                          badge: 'UPCOMING',
+                        ),
+                        const SizedBox(height: 12),
+                        _buildPosterRail(_comingSoonSorted, showRank: false),
+                      ],
                     ],
                     const SizedBox(height: 14),
-                    _buildSectionTitle('Top Picks • Gujarat & India'),
+                    _buildSectionTitle(
+                      _releaseFilter == ReleaseStatusFilter.comingSoon
+                          ? 'Releasing Next'
+                          : 'Top Picks • Gujarat & India',
+                    ),
                     const SizedBox(height: 12),
                     _buildPosterRail(
-                      filtered.isEmpty ? widget.catalog : filtered,
+                      _releaseFilter == ReleaseStatusFilter.comingSoon
+                          ? _comingSoonSorted
+                          : filtered.where((m) => m.isReleasedNow).toList(),
                       showRank: true,
                     ),
                   ],
@@ -440,10 +500,14 @@ class _HomeScreenState extends State<HomeScreen> {
                                       vertical: 5,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: title.isJustReleased
-                                          ? CineAuraTheme.primaryViolet
-                                              .withValues(alpha: 0.85)
-                                          : Colors.black.withValues(alpha: 0.55),
+                                      color: title.isComingSoon
+                                          ? CineAuraTheme.accentAmber
+                                              .withValues(alpha: 0.88)
+                                          : (title.isJustReleased
+                                              ? CineAuraTheme.primaryViolet
+                                                  .withValues(alpha: 0.85)
+                                              : Colors.black
+                                                  .withValues(alpha: 0.55)),
                                       borderRadius: BorderRadius.circular(99),
                                       border: Border.all(
                                         color: Colors.white.withValues(
@@ -452,13 +516,17 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ),
                                     ),
                                     child: Text(
-                                      title.isJustReleased
-                                          ? 'JUST RELEASED'
-                                          : '${title.category.label.toUpperCase()} • ${title.rating} ★',
-                                      style: const TextStyle(
+                                      title.isComingSoon
+                                          ? 'COMING • ${title.smartReleaseBadge}'
+                                          : (title.isJustReleased
+                                              ? 'RELEASED • ${title.smartReleaseBadge}'
+                                              : '${title.category.label.toUpperCase()} • ${title.smartReleaseBadge}'),
+                                      style: TextStyle(
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w800,
-                                        color: Colors.white,
+                                        color: title.isComingSoon
+                                            ? Colors.black
+                                            : Colors.white,
                                       ),
                                     ),
                                   ),
@@ -503,8 +571,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                         Row(
                                           children: [
                                             GestureDetector(
-                                              onTap: () =>
-                                                  widget.onPlayTitle(title),
+                                              onTap: () => title.isComingSoon
+                                                  ? widget.onOpenDetail(title)
+                                                  : widget.onPlayTitle(title),
                                               child: Container(
                                                 padding:
                                                     const EdgeInsets.symmetric(
@@ -516,19 +585,25 @@ class _HomeScreenState extends State<HomeScreen> {
                                                   borderRadius:
                                                       BorderRadius.circular(99),
                                                 ),
-                                                child: const Row(
+                                                child: Row(
                                                   mainAxisSize:
                                                       MainAxisSize.min,
                                                   children: [
                                                     Icon(
-                                                      Icons.play_arrow_rounded,
+                                                      title.isComingSoon
+                                                          ? Icons
+                                                              .event_available_rounded
+                                                          : Icons
+                                                              .play_arrow_rounded,
                                                       color: Colors.black,
                                                       size: 18,
                                                     ),
-                                                    SizedBox(width: 4),
+                                                    const SizedBox(width: 4),
                                                     Text(
-                                                      'Watch Now',
-                                                      style: TextStyle(
+                                                      title.isComingSoon
+                                                          ? 'Release Info'
+                                                          : 'Watch Now',
+                                                      style: const TextStyle(
                                                         color: Colors.black,
                                                         fontWeight:
                                                             FontWeight.w800,
@@ -597,8 +672,59 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildReleaseFilterToggle() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      child: Row(
+        children: ReleaseStatusFilter.values.map((filter) {
+          final active = _releaseFilter == filter;
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: GestureDetector(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() => _releaseFilter = filter);
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: active
+                      ? (filter == ReleaseStatusFilter.comingSoon
+                          ? CineAuraTheme.accentAmber.withValues(alpha: 0.24)
+                          : CineAuraTheme.primaryViolet.withValues(alpha: 0.28))
+                      : Colors.white.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(
+                    color: active
+                        ? (filter == ReleaseStatusFilter.comingSoon
+                            ? CineAuraTheme.accentAmber
+                            : CineAuraTheme.primaryViolet)
+                        : Colors.white.withValues(alpha: 0.14),
+                  ),
+                ),
+                child: Text(
+                  filter.label,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: active ? FontWeight.w800 : FontWeight.w500,
+                    color: active ? Colors.white : Colors.white70,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   Widget _buildContinueWatchingRow() {
-    final items = widget.catalog.take(3).toList();
+    final items = widget.catalog.where((m) => m.isReleasedNow).take(4).toList();
+    if (items.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -763,21 +889,24 @@ class _HomeScreenState extends State<HomeScreen> {
                             right: 8,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
+                                horizontal: 7,
+                                vertical: 3,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.65),
+                                color: title.isComingSoon
+                                    ? CineAuraTheme.accentAmber
+                                        .withValues(alpha: 0.9)
+                                    : Colors.black.withValues(alpha: 0.65),
                                 borderRadius: BorderRadius.circular(99),
                               ),
                               child: Text(
-                                title.rating > 0
-                                    ? '${title.rating.toStringAsFixed(1)} ★'
-                                    : 'NEW',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: CineAuraTheme.goldHighlight,
+                                title.smartReleaseBadge,
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: title.isComingSoon
+                                      ? Colors.black
+                                      : CineAuraTheme.goldHighlight,
                                 ),
                               ),
                             ),
@@ -811,7 +940,9 @@ class _HomeScreenState extends State<HomeScreen> {
     required MediaCategory category,
     required String badge,
   }) {
-    final items = widget.catalog.where((m) => m.category == category).toList();
+    final items = widget.catalog
+        .where((m) => m.category == category && m.isReleasedNow)
+        .toList();
     if (items.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

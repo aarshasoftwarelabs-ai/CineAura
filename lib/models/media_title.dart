@@ -12,6 +12,15 @@ enum MediaCategory {
   final String slug;
 }
 
+enum ReleaseStatusFilter {
+  all('All'),
+  released('Released'),
+  comingSoon('Coming Soon');
+
+  const ReleaseStatusFilter(this.label);
+  final String label;
+}
+
 enum VideoSourceType { directMp4, directHls, officialStream }
 
 /// Represents a playable audio track (e.g. Hindi Dubbed, English, or Gujarati).
@@ -110,6 +119,7 @@ class MediaTitle {
     this.isDownloadable = true,
     this.fileSizeMb = 450,
     this.releaseCountdownLabel = '',
+    this.releaseDate,
     this.trailerYoutubeKey,
     this.youtubeFullVideoId,
     this.audioTracks = const [],
@@ -139,12 +149,80 @@ class MediaTitle {
   final bool isDownloadable;
   final int fileSizeMb;
   final String releaseCountdownLabel;
+  final DateTime? releaseDate;
   final String? trailerYoutubeKey;
   final String? youtubeFullVideoId;
   final List<AudioTrackSource> audioTracks;
   final List<CastMember> cast;
   final List<EpisodeItem> episodes;
   final List<VideoChapter> chapters;
+
+  static const _months = [
+    'JAN',
+    'FEB',
+    'MAR',
+    'APR',
+    'MAY',
+    'JUN',
+    'JUL',
+    'AUG',
+    'SEP',
+    'OCT',
+    'NOV',
+    'DEC',
+  ];
+
+  bool get isReleasedNow {
+    if (releaseDate != null) {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final rel = DateTime(
+        releaseDate!.year,
+        releaseDate!.month,
+        releaseDate!.day,
+      );
+      return !rel.isAfter(today);
+    }
+    return !isUpcoming;
+  }
+
+  bool get isComingSoon => !isReleasedNow;
+
+  int get daysUntilRelease {
+    if (releaseDate == null) return isUpcoming ? 30 : 0;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final rel = DateTime(
+      releaseDate!.year,
+      releaseDate!.month,
+      releaseDate!.day,
+    );
+    return rel.difference(today).inDays;
+  }
+
+  String get formattedReleaseDate {
+    if (releaseDate == null) return '$releaseYear';
+    return '${releaseDate!.day} ${_months[releaseDate!.month - 1]} ${releaseDate!.year}';
+  }
+
+  String get smartReleaseBadge {
+    if (isComingSoon) {
+      if (releaseDate == null) return 'COMING SOON';
+      final days = daysUntilRelease;
+      if (days <= 0) return 'TODAY';
+      if (days == 1) return 'TOMORROW';
+      if (days <= 30) return 'IN $days DAYS';
+      return formattedReleaseDate;
+    }
+    return rating > 0 ? '${rating.toStringAsFixed(1)} ★' : 'RELEASED';
+  }
+
+  String get releaseMonthBucket {
+    if (releaseDate == null) return 'UPCOMING';
+    final days = daysUntilRelease;
+    if (days <= 7) return 'This Week';
+    return '${_months[releaseDate!.month - 1]} ${releaseDate!.year}';
+  }
 
   bool get hasDirectFullVideo => streamUrl.isNotEmpty;
   bool get hasOfficialYoutubeFull =>

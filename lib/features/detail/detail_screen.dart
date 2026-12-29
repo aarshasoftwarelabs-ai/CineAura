@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/services/catalog_service.dart';
@@ -37,11 +38,23 @@ class _DetailScreenState extends State<DetailScreen> {
   List<CastMember> _cast = const [];
   bool _loadingCast = true;
   Offset _tilt = Offset.zero;
+  Timer? _countdownTimer;
 
   @override
   void initState() {
     super.initState();
     _loadCastAndDetails();
+    if (widget.title.isComingSoon && widget.title.releaseDate != null) {
+      _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _countdownTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadCastAndDetails() async {
@@ -243,13 +256,25 @@ class _DetailScreenState extends State<DetailScreen> {
                                     vertical: 4,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.12),
+                                    color: widget.title.isComingSoon
+                                        ? CineAuraTheme.accentAmber.withValues(
+                                            alpha: 0.2,
+                                          )
+                                        : Colors.white.withValues(alpha: 0.12),
                                     borderRadius: BorderRadius.circular(8),
+                                    border: widget.title.isComingSoon
+                                        ? Border.all(
+                                            color: CineAuraTheme.accentAmber
+                                                .withValues(alpha: 0.6),
+                                          )
+                                        : null,
                                   ),
                                   child: Text(
-                                    widget.title.rating > 0
-                                        ? '${widget.title.rating.toStringAsFixed(1)} ★'
-                                        : 'UPCOMING',
+                                    widget.title.isComingSoon
+                                        ? 'COMING • ${widget.title.smartReleaseBadge}'
+                                        : (widget.title.rating > 0
+                                            ? '${widget.title.rating.toStringAsFixed(1)} ★'
+                                            : 'RELEASED'),
                                     style: const TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w800,
@@ -346,109 +371,218 @@ class _DetailScreenState extends State<DetailScreen> {
                       ),
                     ),
 
-                    // Row 1: Spacious Primary CTAs (Zero Truncation)
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: GestureDetector(
-                            onTap: _handleWatchTap,
-                            child: Container(
-                              height: 48,
-                              decoration: BoxDecoration(
-                                gradient: CineAuraTheme.primaryCtaGradient,
-                                borderRadius: BorderRadius.circular(99),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: widget.title.ambientColor.withValues(
-                                      alpha: 0.42,
+                    if (widget.title.isComingSoon) ...[
+                      _buildCountdownBanner(),
+                      const SizedBox(height: 14),
+                    ],
+
+                    // Row 1: Coming Soon -> Watch Trailer + Notify Me; Released -> Watch Movie + Trailer
+                    if (widget.title.isComingSoon)
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: GestureDetector(
+                              onTap: _handleTrailerTap,
+                              child: Container(
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  gradient: CineAuraTheme.primaryCtaGradient,
+                                  borderRadius: BorderRadius.circular(99),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: widget.title.ambientColor
+                                          .withValues(alpha: 0.42),
+                                      blurRadius: 22,
                                     ),
-                                    blurRadius: 22,
-                                  ),
-                                ],
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(
-                                    Icons.play_arrow_rounded,
-                                    color: Colors.black,
-                                    size: 20,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    widget.title.isUpcoming &&
-                                            !prefs.isTicketUnlocked(
-                                              widget.title.id,
-                                            )
-                                        ? 'Tear Ticket'
-                                        : 'Watch Movie',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 14,
-                                      color: Colors.black,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: GestureDetector(
-                            onTap: _handleTrailerTap,
-                            child: Container(
-                              height: 48,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(99),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.2),
+                                  ],
+                                ),
+                                child: Center(
+                                  child: _loadingTrailer
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.black,
+                                          ),
+                                        )
+                                      : const Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.play_arrow_rounded,
+                                              color: Colors.black,
+                                              size: 20,
+                                            ),
+                                            SizedBox(width: 5),
+                                            Text(
+                                              'Watch Trailer',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 14,
+                                                color: Colors.black,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                 ),
                               ),
-                              child: Center(
-                                child: _loadingTrailer
-                                    ? const SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: Colors.white,
-                                        ),
-                                      )
-                                    : const Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            Icons.ondemand_video_rounded,
-                                            size: 18,
-                                            color: CineAuraTheme.goldHighlight,
-                                          ),
-                                          SizedBox(width: 6),
-                                          Text(
-                                            'Trailer',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                              fontSize: 13.5,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                prefs.toggleReleaseAlert(widget.title.id);
+                              },
+                              child: Container(
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: alerted
+                                      ? CineAuraTheme.accentAmber.withValues(
+                                          alpha: 0.22,
+                                        )
+                                      : Colors.white.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(99),
+                                  border: Border.all(
+                                    color: alerted
+                                        ? CineAuraTheme.goldHighlight
+                                        : Colors.white.withValues(alpha: 0.2),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      alerted
+                                          ? Icons.notifications_active_rounded
+                                          : Icons.notifications_none_rounded,
+                                      size: 18,
+                                      color: alerted
+                                          ? CineAuraTheme.goldHighlight
+                                          : Colors.white,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      alerted ? 'Alert Set' : 'Notify Me',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13.5,
+                                        color: alerted
+                                            ? CineAuraTheme.goldHighlight
+                                            : Colors.white,
                                       ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      )
+                    else
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: GestureDetector(
+                              onTap: _handleWatchTap,
+                              child: Container(
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  gradient: CineAuraTheme.primaryCtaGradient,
+                                  borderRadius: BorderRadius.circular(99),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: widget.title.ambientColor
+                                          .withValues(alpha: 0.42),
+                                      blurRadius: 22,
+                                    ),
+                                  ],
+                                ),
+                                child: const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.play_arrow_rounded,
+                                      color: Colors.black,
+                                      size: 20,
+                                    ),
+                                    SizedBox(width: 5),
+                                    Text(
+                                      'Watch Movie',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 14,
+                                        color: Colors.black,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: GestureDetector(
+                              onTap: _handleTrailerTap,
+                              child: Container(
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(99),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.2),
+                                  ),
+                                ),
+                                child: Center(
+                                  child: _loadingTrailer
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.ondemand_video_rounded,
+                                              size: 18,
+                                              color:
+                                                  CineAuraTheme.goldHighlight,
+                                            ),
+                                            SizedBox(width: 6),
+                                            Text(
+                                              'Trailer',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 13.5,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     const SizedBox(height: 10),
-                    // Row 2: Evenly Aligned Utility Actions (Download, Watchlist, Notify Me)
+                    // Row 2: Evenly Aligned Utility Actions
                     Row(
                       children: [
-                        if (widget.title.isDownloadable) ...[
+                        if (widget.title.isDownloadable &&
+                            widget.title.isReleasedNow) ...[
                           Expanded(
                             child: _utilityPill(
                               icon: dlItem?.isCompleted == true
@@ -503,23 +637,25 @@ class _DetailScreenState extends State<DetailScreen> {
                             },
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _utilityPill(
-                            icon: alerted
-                                ? Icons.notifications_active_rounded
-                                : Icons.notifications_none_rounded,
-                            iconColor: alerted
-                                ? CineAuraTheme.goldHighlight
-                                : Colors.white,
-                            label: alerted ? 'Alert Set' : 'Notify Me',
-                            active: alerted,
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              prefs.toggleReleaseAlert(widget.title.id);
-                            },
+                        if (widget.title.isReleasedNow) ...[
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _utilityPill(
+                              icon: alerted
+                                  ? Icons.notifications_active_rounded
+                                  : Icons.notifications_none_rounded,
+                              iconColor: alerted
+                                  ? CineAuraTheme.goldHighlight
+                                  : Colors.white,
+                              label: alerted ? 'Alert Set' : 'Notify Me',
+                              active: alerted,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                prefs.toggleReleaseAlert(widget.title.id);
+                              },
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 18),
@@ -806,6 +942,107 @@ class _DetailScreenState extends State<DetailScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildCountdownBanner() {
+    final rel = widget.title.releaseDate;
+    final now = DateTime.now();
+    final target = rel != null ? DateTime(rel.year, rel.month, rel.day) : now;
+    final diff = target.isAfter(now) ? target.difference(now) : Duration.zero;
+    final days = diff.inDays;
+    final hours = diff.inHours % 24;
+    final mins = diff.inMinutes % 60;
+    final secs = diff.inSeconds % 60;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: CineAuraTheme.smokedCharcoal,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: CineAuraTheme.accentAmber.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.event_available_rounded,
+                size: 16,
+                color: CineAuraTheme.goldHighlight,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  rel != null
+                      ? 'RELEASING ON ${widget.title.formattedReleaseDate.toUpperCase()}'
+                      : 'COMING SOON • OFFICIAL RELEASE PENDING',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.7,
+                    color: CineAuraTheme.goldHighlight,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (rel != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                _countdownBox('$days'.padLeft(2, '0'), 'DAYS'),
+                const SizedBox(width: 8),
+                _countdownBox('$hours'.padLeft(2, '0'), 'HRS'),
+                const SizedBox(width: 8),
+                _countdownBox('$mins'.padLeft(2, '0'), 'MIN'),
+                const SizedBox(width: 8),
+                _countdownBox('$secs'.padLeft(2, '0'), 'SEC'),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _countdownBox(String value, String label) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.8,
+                color: CineAuraTheme.goldHighlight,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

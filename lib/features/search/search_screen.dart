@@ -27,6 +27,7 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _queryCtrl = TextEditingController();
   MediaCategory _category = MediaCategory.all;
+  ReleaseStatusFilter _releaseFilter = ReleaseStatusFilter.all;
   bool _offlineOnly = false;
 
   @override
@@ -39,6 +40,12 @@ class _SearchScreenState extends State<SearchScreen> {
     final q = _queryCtrl.text.trim().toLowerCase();
     return widget.catalog.where((m) {
       if (_category != MediaCategory.all && m.category != _category) {
+        return false;
+      }
+      if (_releaseFilter == ReleaseStatusFilter.released && !m.isReleasedNow) {
+        return false;
+      }
+      if (_releaseFilter == ReleaseStatusFilter.comingSoon && !m.isComingSoon) {
         return false;
       }
       if (_offlineOnly && !DownloadVaultService.instance.isDownloaded(m.id)) {
@@ -129,6 +136,34 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   );
                 }),
+                ...ReleaseStatusFilter.values.map((r) {
+                  final active = r == _releaseFilter;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(r.label),
+                      selected: active,
+                      onSelected: (_) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _releaseFilter = r);
+                      },
+                      selectedColor: r == ReleaseStatusFilter.comingSoon
+                          ? CineAuraTheme.accentAmber.withValues(alpha: 0.85)
+                          : CineAuraTheme.primaryViolet,
+                      backgroundColor: Colors.white.withValues(alpha: 0.07),
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: active && r == ReleaseStatusFilter.comingSoon
+                            ? Colors.black
+                            : (active ? Colors.white : Colors.white70),
+                      ),
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.14),
+                      ),
+                    ),
+                  );
+                }),
                 FilterChip(
                   label: const Text('Offline Saved'),
                   selected: _offlineOnly,
@@ -206,17 +241,20 @@ class _SearchScreenState extends State<SearchScreen> {
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.65),
+                              color: title.isComingSoon
+                                  ? CineAuraTheme.accentAmber
+                                      .withValues(alpha: 0.9)
+                                  : Colors.black.withValues(alpha: 0.65),
                               borderRadius: BorderRadius.circular(99),
                             ),
                             child: Text(
-                              title.rating > 0
-                                  ? '${title.rating.toStringAsFixed(1)} ★'
-                                  : 'NEW',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: CineAuraTheme.goldHighlight,
+                              title.smartReleaseBadge,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: title.isComingSoon
+                                    ? Colors.black
+                                    : CineAuraTheme.goldHighlight,
                               ),
                             ),
                           ),
