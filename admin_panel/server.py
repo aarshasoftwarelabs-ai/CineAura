@@ -3,6 +3,7 @@ import hmac
 import http.client
 import json
 import os
+import re
 import socket
 import ssl
 import urllib.error
@@ -109,6 +110,70 @@ def tmdb_get(path_and_query, env):
     body = resp.read().decode("utf-8")
     conn.close()
     return resp.status, json.loads(body)
+
+
+def clean_title_for_tmdb(raw):
+    s = (raw or "").strip()
+    s = re.sub(r"\.(mkv|mp4|mov|avi|webm|m3u8|ts)$", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"[._]+", " ", s)
+    s = re.sub(
+        r"\b(hindi\s*dubbed|hindi\s*dub|dual\s*audio|4k|2160p|1080p|720p|480p|web-?dl|hdrip|bluray|uhd|hdr|x264|x265|hevc|full\s*movie)\b",
+        " ",
+        s,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def autofill_tmdb_metadata(body, env):
+    tmdb_id = body.get("tmdb_id")
+    title = (body.get("title") or "").strip()
+    poster = (body.get("poster_url") or "").strip()
+    backdrop = (body.get("backdrop_url") or "").strip()
+    if tmdb_id and poster and backdrop:
+        return body
+
+    kind = "tv" if body.get("is_series") else "movie"
+    try:
+        if not tmdb_id and title:
+            q = clean_title_for_tmdb(title)
+            if q:
+                st, res = tmdb_get(f"/search/{kind}?query={urllib.parse.quote(q)}&include_adult=false", env)
+                hits = (res.get("results") or []) if st < 400 and isinstance(res, dict) else []
+                if hits:
+                    tmdb_id = hits[0].get("id")
+        if tmdb_id:
+            st, d = tmdb_get(f"/{kind}/{tmdb_id}?append_to_response=videos", env)
+            if st < 400 and isinstance(d, dict):
+                p_path = d.get("poster_path")
+                b_path = d.get("backdrop_path")
+                body = dict(body)
+                body["tmdb_id"] = tmdb_id
+                tmdb_title = (d.get("title") or d.get("name") or "").strip()
+                if tmdb_title and (not title or re.search(r"\.(mkv|mp4|mov|avi)|_", title, re.IGNORECASE)):
+                    body["title"] = tmdb_title
+                if not poster and p_path:
+                    body["poster_url"] = f"https://image.tmdb.org/t/p/w780{p_path}"
+                if not backdrop:
+                    if b_path:
+                        body["backdrop_url"] = f"https://image.tmdb.org/t/p/w1280{b_path}"
+                    elif p_path:
+                        body["backdrop_url"] = f"https://image.tmdb.org/t/p/w780{p_path}"
+                if not (body.get("overview") or "").strip() and d.get("overview"):
+                    body["overview"] = d["overview"]
+                if not body.get("tagline") and d.get("tagline"):
+                    body["tagline"] = d["tagline"]
+                if not body.get("genres") and d.get("genres"):
+                    body["genres"] = [g.get("name") for g in d["genres"] if g.get("name")]
+                if not body.get("trailer_yt_key"):
+                    for v in (d.get("videos") or {}).get("results") or []:
+                        if v.get("site") == "YouTube" and v.get("key"):
+                            body["trailer_yt_key"] = v["key"]
+                            if str(v.get("type", "")).lower() == "trailer":
+                                break
+    except Exception:
+        pass
+    return body
 
 
 def http_json(url, method="GET", headers=None, payload=None):
@@ -417,6 +482,7 @@ class AdminHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            body = autofill_tmdb_metadata(body, env)
             tmdb_id = body.get("tmdb_id")
             title_payload = {
                 "media_type": "series" if body.get("is_series") else "movie",

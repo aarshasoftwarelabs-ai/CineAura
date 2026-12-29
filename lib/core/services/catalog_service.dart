@@ -235,6 +235,9 @@ class CatalogService {
       combined.addAll(_curatedCatalog);
     }
 
+    if (AppConfig.hasTmdb) {
+      await _hydrateMissingTmdbArtwork(combined);
+    }
     if (AppConfig.hasSupabase) {
       await _attachUploadRequestCounts(combined);
     }
@@ -285,7 +288,7 @@ class CatalogService {
           '${AppConfig.tmdbBaseUrl}/search/$kind',
           queryParameters: {
             if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
-            'query': title.title,
+            'query': cleanSearchTitle(title.title),
             'include_adult': false,
           },
         );
@@ -782,7 +785,7 @@ class CatalogService {
               ? '${AppConfig.tmdbImageBase}$poster'
               : _curatedCatalog.first.posterUrl,
           backdropUrl: backdrop != null
-              ? '${AppConfig.tmdbImageBase}$backdrop'
+              ? '${AppConfig.tmdbBackdropBase}$backdrop'
               : (poster != null
                   ? '${AppConfig.tmdbImageBase}$poster'
                   : _curatedCatalog.first.backdropUrl),
@@ -821,7 +824,7 @@ class CatalogService {
             : _curatedCatalog.first.posterUrl;
         return MediaTitle(
           id: 'gcore_${v.id}',
-          title: v.name.toUpperCase(),
+          title: cleanSearchTitle(v.name).toUpperCase(),
           tagline: '4K/HD Adaptive Stream • Gcore VOD',
           overview:
               'Hosted in your Gcore Video Streaming library with adaptive HLS playback.',
@@ -846,6 +849,139 @@ class CatalogService {
     } catch (_) {
       return const [];
     }
+  }
+
+  /// Strips video extensions & release tags (e.g. "Aaram_Hindi_Dubbed.mkv" -> "Aaram")
+  /// so uploaded files reliably match TMDB posters, covers, and cast.
+  static String cleanSearchTitle(String raw) {
+    var s = raw.trim();
+    s = s.replaceAll(
+      RegExp(r'\.(mkv|mp4|mov|avi|webm|m3u8|ts)$', caseSensitive: false),
+      '',
+    );
+    s = s.replaceAll(RegExp(r'[._]+'), ' ');
+    s = s.replaceAll(
+      RegExp(
+        r'\b(hindi\s*dubbed|hindi\s*dub|dual\s*audio|4k|2160p|1080p|720p|480p|web-?dl|hdrip|bluray|uhd|hdr|x264|x265|hevc|full\s*movie)\b',
+        caseSensitive: false,
+      ),
+      ' ',
+    );
+    return s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  /// Ensures every uploaded Supabase or Gcore title uses its real TMDB poster & cover.
+  Future<void> _hydrateMissingTmdbArtwork(List<MediaTitle> items) async {
+    final targets = <int>[];
+    for (var i = 0; i < items.length; i++) {
+      final m = items[i];
+      if (!m.id.startsWith('sb_') && !m.id.startsWith('gcore_')) continue;
+      final hasTmdbPoster = m.posterUrl.contains('image.tmdb.org');
+      final hasTmdbCover = m.backdropUrl.contains('image.tmdb.org');
+      if (!hasTmdbPoster || !hasTmdbCover || m.tmdbId == null) {
+        targets.add(i);
+      }
+    }
+    if (targets.isEmpty) return;
+
+    try {
+      final client = await _getTmdbClient();
+      await Future.wait(targets.map((idx) async {
+        final m = items[idx];
+        final kind = m.isSeries ? 'tv' : 'movie';
+        Map<String, dynamic>? match;
+        try {
+          if (m.tmdbId != null && m.tmdbId! > 0) {
+            final resp = await client.get<Map<String, dynamic>>(
+              '${AppConfig.tmdbBaseUrl}/$kind/${m.tmdbId}',
+              queryParameters: {
+                if (AppConfig.tmdbApiKey.isNotEmpty)
+                  'api_key': AppConfig.tmdbApiKey,
+              },
+            );
+            match = resp.data;
+          } else {
+            final query = cleanSearchTitle(m.title);
+            if (query.isEmpty) return;
+            final resp = await client.get<Map<String, dynamic>>(
+              '${AppConfig.tmdbBaseUrl}/search/$kind',
+              queryParameters: {
+                if (AppConfig.tmdbApiKey.isNotEmpty)
+                  'api_key': AppConfig.tmdbApiKey,
+                'query': query,
+                'include_adult': false,
+              },
+            );
+            final results =
+                (resp.data?['results'] as List<dynamic>?) ?? const [];
+            if (results.isNotEmpty) {
+              match = results.first as Map<String, dynamic>;
+            }
+          }
+        } catch (_) {}
+
+        if (match == null) return;
+        final posterPath = match['poster_path'] as String?;
+        final backdropPath = match['backdrop_path'] as String?;
+        final resolvedPoster = posterPath != null
+            ? '${AppConfig.tmdbImageBase}$posterPath'
+            : m.posterUrl;
+        final resolvedCover = backdropPath != null
+            ? '${AppConfig.tmdbBackdropBase}$backdropPath'
+            : (posterPath != null
+                ? '${AppConfig.tmdbImageBase}$posterPath'
+                : m.backdropUrl);
+        final rawTitle =
+            ((match['title'] as String?) ?? (match['name'] as String?) ?? '')
+                .trim();
+        final resolvedTitle = rawTitle.isNotEmpty
+            ? rawTitle.toUpperCase()
+            : cleanSearchTitle(m.title).toUpperCase();
+        final rawDate = (match['release_date'] as String?) ??
+            (match['first_air_date'] as String?) ??
+            '';
+        final parsedDate =
+            rawDate.isNotEmpty ? DateTime.tryParse(rawDate) : m.releaseDate;
+
+        items[idx] = MediaTitle(
+          id: m.id,
+          title: resolvedTitle,
+          tagline: m.tagline,
+          overview: m.overview.isNotEmpty
+              ? m.overview
+              : ((match['overview'] as String?) ?? m.overview),
+          category: m.category,
+          languageLabel: m.languageLabel,
+          releaseYear: parsedDate?.year ?? m.releaseYear,
+          rating: m.rating > 0
+              ? m.rating
+              : (((match['vote_average'] as num?)?.toDouble()) ?? m.rating),
+          runtimeMinutes: m.runtimeMinutes,
+          posterUrl: resolvedPoster,
+          backdropUrl: resolvedCover,
+          ambientColor: m.ambientColor,
+          genres: m.genres,
+          streamUrl: m.streamUrl,
+          sourceType: m.sourceType,
+          hasFullMovieVideo: m.hasFullMovieVideo,
+          isSeries: m.isSeries,
+          isUpcoming: m.isUpcoming,
+          isJustReleased: m.isJustReleased,
+          isDownloadable: m.isDownloadable,
+          fileSizeMb: m.fileSizeMb,
+          releaseCountdownLabel: m.releaseCountdownLabel,
+          releaseDate: parsedDate,
+          tmdbId: (match['id'] as num?)?.toInt() ?? m.tmdbId,
+          requestCount: m.requestCount,
+          trailerYoutubeKey: m.trailerYoutubeKey,
+          youtubeFullVideoId: m.youtubeFullVideoId,
+          audioTracks: m.audioTracks,
+          cast: m.cast,
+          episodes: m.episodes,
+          chapters: m.chapters,
+        );
+      }));
+    } catch (_) {}
   }
 
   Future<void> _attachUploadRequestCounts(List<MediaTitle> items) async {

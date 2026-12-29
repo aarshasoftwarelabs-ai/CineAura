@@ -484,7 +484,7 @@
           document.getElementById('titleInput').value = title;
           document.getElementById('overviewInput').value = m.overview || '';
           document.getElementById('posterInput').value = m.poster_path ? `https://image.tmdb.org/t/p/w780${m.poster_path}` : '';
-          document.getElementById('backdropInput').value = m.backdrop_path ? `https://image.tmdb.org/t/p/w780${m.backdrop_path}` : (m.poster_path ? `https://image.tmdb.org/t/p/w780${m.poster_path}` : '');
+          document.getElementById('backdropInput').value = m.backdrop_path ? `https://image.tmdb.org/t/p/w1280${m.backdrop_path}` : (m.poster_path ? `https://image.tmdb.org/t/p/w780${m.poster_path}` : '');
           const rd = (m.release_date || m.first_air_date || '').slice(0, 10);
           if (rd.length === 10) {
             document.getElementById('releaseDateInput').value = rd;
@@ -531,6 +531,15 @@
       }
     }
 
+    function cleanFilenameForSearch(raw) {
+      return (raw || '')
+        .replace(/\.(mkv|mp4|mov|avi|webm|m3u8|ts)$/i, '')
+        .replace(/[._]+/g, ' ')
+        .replace(/\b(hindi\s*dubbed|hindi\s*dub|dual\s*audio|4k|2160p|1080p|720p|480p|web-?dl|hdrip|bluray|uhd|hdr|x264|x265|hevc|full\s*movie)\b/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
     async function loadGcoreVideos() {
       const wrap = document.getElementById('gcoreList');
       wrap.innerHTML = '<div style="font-size:12px;color:var(--muted)">Fetching Gcore library...</div>';
@@ -556,8 +565,13 @@
           if (!url) return;
           setSourceType('r2_hls', document.querySelector('[data-src="r2_hls"]'));
           document.getElementById('streamUrl').value = url;
-          if (!document.getElementById('titleInput').value && v.name) {
-            document.getElementById('titleInput').value = v.name;
+          const cleaned = cleanFilenameForSearch(v.name || '');
+          if (!document.getElementById('titleInput').value && cleaned) {
+            document.getElementById('titleInput').value = cleaned;
+          }
+          if (cleaned && !selectedTmdbId) {
+            document.getElementById('tmdbQuery').value = cleaned;
+            searchTmdb();
           }
         };
         wrap.appendChild(item);

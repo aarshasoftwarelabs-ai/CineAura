@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:movie_app/app.dart';
+import 'package:movie_app/core/services/catalog_service.dart';
 import 'package:movie_app/core/services/gcore_streaming_service.dart';
 import 'package:movie_app/core/services/preferences_service.dart';
 import 'package:movie_app/core/services/vault_crypto_service.dart';
@@ -340,4 +341,15 @@ void main() {
       expect(find.text('VIP PREMIERE UNLOCKED • 4K LIVE!'), findsOneWidget);
     },
   );
+
+  test('cleanSearchTitle strips extensions and dubbing tags for TMDB artwork lookup', () {
+    expect(
+      CatalogService.cleanSearchTitle('Aaram_Hindi_Dubbed.mkv'),
+      equals('Aaram'),
+    );
+    expect(
+      CatalogService.cleanSearchTitle('Dune.Part.Three.2160p.4K.WEB-DL.mp4'),
+      equals('Dune Part Three'),
+    );
+  });
 }

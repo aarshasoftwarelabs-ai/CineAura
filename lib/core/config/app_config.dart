@@ -48,6 +48,7 @@ class AppConfig {
 
   static const String tmdbBaseUrl = 'https://api.themoviedb.org/3';
   static const String tmdbImageBase = 'https://image.tmdb.org/t/p/w780';
+  static const String tmdbBackdropBase = 'https://image.tmdb.org/t/p/w1280';
   static const String tmdbProfileBase = 'https://image.tmdb.org/t/p/w185';
   static const String gcoreStreamingBaseUrl = 'https://api.gcore.com/streaming';
 
