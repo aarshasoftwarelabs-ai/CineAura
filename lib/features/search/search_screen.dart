@@ -210,7 +210,9 @@ class _SearchScreenState extends State<SearchScreen> {
                               borderRadius: BorderRadius.circular(99),
                             ),
                             child: Text(
-                              '${title.rating} ★',
+                              title.rating > 0
+                                  ? '${title.rating.toStringAsFixed(1)} ★'
+                                  : 'NEW',
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,

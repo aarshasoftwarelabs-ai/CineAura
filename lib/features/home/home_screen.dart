@@ -43,7 +43,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _heroPageCtrl = PageController(viewportFraction: 0.72)
+    _heroPageCtrl = PageController(viewportFraction: 0.65)
       ..addListener(() {
         if (mounted) {
           setState(() => _heroPageOffset = _heroPageCtrl.page ?? 0.0);
@@ -118,20 +118,21 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
 
-            // Rising Content Sheet
+            // Rising Content Sheet with smooth gradient top blend (no sharp glow cut)
             SliverToBoxAdapter(
               child: Container(
-                margin: const EdgeInsets.only(top: 12),
-                padding: const EdgeInsets.only(top: 18, bottom: 118),
+                margin: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.only(top: 26, bottom: 118),
                 decoration: BoxDecoration(
-                  color: CineAuraTheme.obsidian.withValues(alpha: 0.94),
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(28),
-                  ),
-                  border: Border(
-                    top: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.08),
-                    ),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      CineAuraTheme.obsidian.withValues(alpha: 0.0),
+                      CineAuraTheme.obsidian.withValues(alpha: 0.88),
+                      CineAuraTheme.obsidian,
+                    ],
+                    stops: const [0.0, 0.09, 0.22],
                   ),
                 ),
                 child: Column(
@@ -348,10 +349,15 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
+    final heroHeight = (MediaQuery.sizeOf(context).height * 0.41).clamp(
+      300.0,
+      380.0,
+    );
+
     return Column(
       children: [
         SizedBox(
-          height: 360,
+          height: heroHeight,
           child: PageView.builder(
             controller: _heroPageCtrl,
             itemCount: heroList.length,
@@ -359,10 +365,10 @@ class _HomeScreenState extends State<HomeScreen> {
               final title = heroList[index];
               final delta = index - _heroPageOffset;
               final absDelta = delta.abs().clamp(0.0, 2.0);
-              final scale = (1.0 - absDelta * 0.14).clamp(0.82, 1.0);
-              final arcDropY = absDelta * absDelta * 18.0;
-              final rotZ = delta * 0.12;
-              final fgShift = delta * 26.0;
+              final scale = (1.0 - absDelta * 0.10).clamp(0.85, 1.0);
+              final arcDropY = absDelta * absDelta * 16.0;
+              final rotZ = delta * 0.10;
+              final fgShift = delta * 22.0;
 
               return Transform.translate(
                 offset: Offset(0, arcDropY),
@@ -377,7 +383,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         tag: 'poster_${title.id}',
                         child: Container(
                           margin: const EdgeInsets.symmetric(
-                            horizontal: 8,
+                            horizontal: 4,
                             vertical: 12,
                           ),
                           decoration: BoxDecoration(
@@ -388,10 +394,11 @@ class _HomeScreenState extends State<HomeScreen> {
                             boxShadow: [
                               BoxShadow(
                                 color: title.ambientColor.withValues(
-                                  alpha: absDelta < 0.4 ? 0.42 : 0.15,
+                                  alpha: absDelta < 0.4 ? 0.26 : 0.08,
                                 ),
-                                blurRadius: 28,
-                                offset: const Offset(0, 14),
+                                blurRadius: 34,
+                                spreadRadius: -3,
+                                offset: const Offset(0, 10),
                               ),
                             ],
                           ),
@@ -470,7 +477,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          '${title.languageLabel} • ${title.genres.take(2).join(' • ')}',
+                                          {title.languageLabel, ...title.genres}
+                                              .take(3)
+                                              .join(' • '),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
                                             fontSize: 11.5,
                                             color: CineAuraTheme.goldHighlight,
@@ -605,7 +616,6 @@ class _HomeScreenState extends State<HomeScreen> {
               final savedFrac = PreferencesService.instance.progressFor(
                 title.id,
               );
-              final progress = savedFrac > 0 ? savedFrac : (0.65 - index * 0.18);
               return GestureDetector(
                 onTap: () => widget.onPlayTitle(title),
                 onLongPress: () => _openPeek(title),
@@ -653,20 +663,21 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
                                 ),
                               ),
-                              Positioned(
-                                left: 0,
-                                right: 0,
-                                bottom: 0,
-                                child: LinearProgressIndicator(
-                                  value: progress.clamp(0.05, 0.95),
-                                  minHeight: 3.5,
-                                  backgroundColor:
-                                      Colors.white.withValues(alpha: 0.2),
-                                  valueColor: const AlwaysStoppedAnimation(
-                                    CineAuraTheme.accentAmber,
+                              if (savedFrac > 0)
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  child: LinearProgressIndicator(
+                                    value: savedFrac.clamp(0.02, 1.0),
+                                    minHeight: 3.5,
+                                    backgroundColor:
+                                        Colors.white.withValues(alpha: 0.2),
+                                    valueColor: const AlwaysStoppedAnimation(
+                                      CineAuraTheme.accentAmber,
+                                    ),
                                   ),
                                 ),
-                              ),
                             ],
                           ),
                         ),
@@ -760,7 +771,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                 borderRadius: BorderRadius.circular(99),
                               ),
                               child: Text(
-                                '${title.rating} ★',
+                                title.rating > 0
+                                    ? '${title.rating.toStringAsFixed(1)} ★'
+                                    : 'NEW',
                                 style: const TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w700,
@@ -816,12 +829,16 @@ class _HomeScreenState extends State<HomeScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 16.5,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
+          Flexible(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
             ),
           ),
           if (badge != null) ...[
@@ -845,12 +862,13 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ],
-          const Spacer(),
-          if (subtitle != null)
+          if (subtitle != null) ...[
+            const SizedBox(width: 8),
             Text(
               subtitle,
               style: const TextStyle(fontSize: 11, color: Color(0xFF9CA3AF)),
             ),
+          ],
         ],
       ),
     );

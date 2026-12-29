@@ -28,26 +28,36 @@ class VaultScreen extends StatefulWidget {
 class _VaultScreenState extends State<VaultScreen> {
   int _storyIndex = 0;
 
-  static const _stories = [
-    (
-      badge: 'DECEMBER WRAP',
-      value: '42',
-      unit: 'Hours Streamed',
-      sub: 'Gujarati & Web Series topped your theater time!',
-    ),
-    (
-      badge: 'TOP GENRE',
-      value: '18',
-      unit: 'Thrillers & Mysteries',
-      sub: 'Top Pick: Rann of Shadows (Season 1)',
-    ),
-    (
-      badge: 'OFFLINE VAULT',
-      value: '3.4',
-      unit: 'GB Saved Offline',
-      sub: 'Zero mobile data used in Airplane Mode',
-    ),
-  ];
+  List<({String badge, String value, String unit, String sub})> _buildLiveStories(
+    DownloadVaultService vault,
+    PreferencesService prefs,
+  ) {
+    final completedCount = vault.items.where((i) => i.isCompleted).length;
+    final watchedCount = prefs.watchProgress.length;
+    final watchlistCount = prefs.watchlistIds.length;
+    final liveCatalogCount = widget.catalog.length;
+
+    return [
+      (
+        badge: 'LIVE PLATFORM STATS',
+        value: '$liveCatalogCount',
+        unit: 'Live Movies & Series',
+        sub: 'Real-time synced across Gujarati, Bollywood, Hollywood & Web Series',
+      ),
+      (
+        badge: 'YOUR ACTIVITY',
+        value: '$watchedCount',
+        unit: 'Titles Started • $watchlistCount Saved',
+        sub: 'Your personal watchlist & watch progress sync live',
+      ),
+      (
+        badge: 'OFFLINE VAULT',
+        value: '$completedCount',
+        unit: 'Downloaded (${vault.formattedUsedStorage})',
+        sub: 'AES-256 encrypted inside CineAura for Airplane Mode playback',
+      ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +71,8 @@ class _VaultScreenState extends State<VaultScreen> {
         final watchlist = widget.catalog
             .where((m) => prefs.isInWatchlist(m.id))
             .toList();
-        final story = _stories[_storyIndex];
+        final stories = _buildLiveStories(vault, prefs);
+        final story = stories[_storyIndex % stories.length];
 
         return ListView(
           padding: EdgeInsets.fromLTRB(
@@ -356,7 +367,7 @@ class _VaultScreenState extends State<VaultScreen> {
             GestureDetector(
               onTap: () {
                 HapticFeedback.selectionClick();
-                setState(() => _storyIndex = (_storyIndex + 1) % _stories.length);
+                setState(() => _storyIndex = (_storyIndex + 1) % stories.length);
               },
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 350),
@@ -375,7 +386,7 @@ class _VaultScreenState extends State<VaultScreen> {
                 child: Column(
                   children: [
                     Row(
-                      children: List.generate(_stories.length, (i) {
+                      children: List.generate(stories.length, (i) {
                         return Expanded(
                           child: Container(
                             height: 3,

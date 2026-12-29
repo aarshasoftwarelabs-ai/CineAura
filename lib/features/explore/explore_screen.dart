@@ -311,7 +311,9 @@ class ExploreScreen extends StatelessWidget {
                   ),
                 ),
                 subtitle: Text(
-                  '${m.category.label} • ${m.languageLabel} • ${m.rating} ★',
+                  '${m.category.label} • ${m.languageLabel} • ${m.rating > 0 ? '${m.rating.toStringAsFixed(1)} ★' : 'NEW'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 12,
                     color: Color(0xFF9CA3AF),

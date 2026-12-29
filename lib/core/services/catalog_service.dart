@@ -185,10 +185,10 @@ class CatalogService {
         }
       }
     }
-    for (final item in _curatedCatalog) {
-      if (!combined.any((existing) => existing.id == item.id)) {
-        combined.add(item);
-      }
+    // Keep live working API data only; fall back to emergency offline entries
+    // solely when the device has no connectivity at all.
+    if (combined.isEmpty) {
+      combined.addAll(_curatedCatalog);
     }
 
     debugPrint(
