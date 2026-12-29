@@ -233,6 +233,10 @@ class CatalogService {
       combined.addAll(_curatedCatalog);
     }
 
+    if (AppConfig.hasSupabase) {
+      await _attachUploadRequestCounts(combined);
+    }
+
     debugPrint(
       'CineAura Catalog loaded=${combined.length} | hasTmdb=${AppConfig.hasTmdb} | tmdbLoaded=$tmdbLoadedCount | err=$tmdbLastError',
     );
@@ -552,6 +556,7 @@ class CatalogService {
               .map((g) => g.toString())
               .toList(),
           streamUrl: _sampleStreams[0],
+          hasFullMovieVideo: false,
           isSeries: true,
           fileSizeMb: 340,
           episodes: episodes,
@@ -579,7 +584,7 @@ class CatalogService {
         );
         final rawSources = (r['video_sources'] as List<dynamic>?) ?? const [];
         final tracks = <AudioTrackSource>[];
-        String primaryStream = _sampleStreams[1];
+        String primaryStream = '';
         String? primaryYtId;
         var downloadable = true;
         var isHls = false;
@@ -632,6 +637,10 @@ class CatalogService {
                 .isAfter(today)
             : (r['status'] == 'upcoming');
 
+        final hasRealStream = rawSources.isNotEmpty &&
+            (primaryStream.isNotEmpty ||
+                (primaryYtId != null && primaryYtId.isNotEmpty));
+
         return MediaTitle(
           id: 'sb_${r['id']}',
           title: ((r['title'] as String?) ?? 'Untitled').toUpperCase(),
@@ -659,6 +668,7 @@ class CatalogService {
           sourceType: primaryYtId != null
               ? VideoSourceType.officialStream
               : (isHls ? VideoSourceType.directHls : VideoSourceType.directMp4),
+          hasFullMovieVideo: hasRealStream,
           tmdbId: (r['tmdb_id'] as num?)?.toInt(),
           youtubeFullVideoId: primaryYtId,
           trailerYoutubeKey: r['trailer_yt_key'] as String?,
@@ -772,6 +782,7 @@ class CatalogService {
           ambientColor: ambient,
           genres: [category.label, langDisplay],
           streamUrl: _sampleStreams[isSeries ? 2 : 1],
+          hasFullMovieVideo: false,
           isSeries: isSeries,
           isUpcoming: computedUpcoming,
           isJustReleased: !computedUpcoming,
@@ -827,6 +838,84 @@ class CatalogService {
       return mapped;
     } catch (_) {
       return const [];
+    }
+  }
+
+  Future<void> _attachUploadRequestCounts(List<MediaTitle> items) async {
+    try {
+      final rows = await Supabase.instance.client
+          .from('upload_requests')
+          .select('request_key, request_count')
+          .limit(100);
+      final map = <String, int>{};
+      for (final raw in (rows as List<dynamic>)) {
+        final r = raw as Map<String, dynamic>;
+        final key = r['request_key'] as String?;
+        final cnt = (r['request_count'] as num?)?.toInt() ?? 0;
+        if (key != null && cnt > 0) map[key] = cnt;
+      }
+      if (map.isEmpty) return;
+      for (var i = 0; i < items.length; i++) {
+        final m = items[i];
+        final reqKey = m.tmdbId != null ? 'tmdb_${m.tmdbId}' : m.id;
+        final cnt = map[reqKey];
+        if (cnt != null && cnt > 0) {
+          items[i] = MediaTitle(
+            id: m.id,
+            title: m.title,
+            tagline: m.tagline,
+            overview: m.overview,
+            category: m.category,
+            languageLabel: m.languageLabel,
+            releaseYear: m.releaseYear,
+            rating: m.rating,
+            runtimeMinutes: m.runtimeMinutes,
+            posterUrl: m.posterUrl,
+            backdropUrl: m.backdropUrl,
+            ambientColor: m.ambientColor,
+            genres: m.genres,
+            streamUrl: m.streamUrl,
+            sourceType: m.sourceType,
+            hasFullMovieVideo: m.hasFullMovieVideo,
+            isSeries: m.isSeries,
+            isUpcoming: m.isUpcoming,
+            isJustReleased: m.isJustReleased,
+            isDownloadable: m.isDownloadable,
+            fileSizeMb: m.fileSizeMb,
+            releaseCountdownLabel: m.releaseCountdownLabel,
+            releaseDate: m.releaseDate,
+            tmdbId: m.tmdbId,
+            requestCount: cnt,
+            trailerYoutubeKey: m.trailerYoutubeKey,
+            youtubeFullVideoId: m.youtubeFullVideoId,
+            audioTracks: m.audioTracks,
+            cast: m.cast,
+            episodes: m.episodes,
+            chapters: m.chapters,
+          );
+        }
+      }
+    } catch (_) {
+      // Optional table; silently skip if upload_requests SQL hasn't been added.
+    }
+  }
+
+  /// Records a fan "Request Priority 4K Upload" vote in Supabase when available.
+  Future<void> incrementUploadRequest(MediaTitle title) async {
+    if (!AppConfig.hasSupabase) return;
+    try {
+      final reqKey = title.tmdbId != null ? 'tmdb_${title.tmdbId}' : title.id;
+      await Supabase.instance.client.rpc(
+        'increment_upload_request',
+        params: {
+          'p_key': reqKey,
+          'p_tmdb_id': title.tmdbId,
+          'p_title': title.title,
+          'p_category': title.category.slug,
+        },
+      );
+    } catch (_) {
+      // Optional RPC; local preference state still persists cleanly.
     }
   }
 

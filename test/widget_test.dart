@@ -6,6 +6,7 @@ import 'package:movie_app/core/services/gcore_streaming_service.dart';
 import 'package:movie_app/core/services/preferences_service.dart';
 import 'package:movie_app/core/services/vault_crypto_service.dart';
 import 'package:movie_app/models/media_title.dart';
+import 'package:movie_app/widgets/vip_drop_radar_banner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -255,4 +256,88 @@ void main() {
     expect(uploaded.sourceType, equals(VideoSourceType.directHls));
     expect(uploaded.cast.first.profileUrl, contains('w185'));
   });
+
+  testWidgets(
+    'VipDropRadarBanner renders Stage 1 pending radar and Stage 2 VIP unlocked',
+    (WidgetTester tester) async {
+      final futureDate = DateTime.now().add(const Duration(days: 6));
+      final pendingTitle = MediaTitle(
+        id: 'pending_1',
+        title: 'VIP TEST MOVIE',
+        tagline: '',
+        overview: '',
+        category: MediaCategory.hollywood,
+        languageLabel: 'Hindi Dubbed • English',
+        releaseYear: futureDate.year,
+        releaseDate: futureDate,
+        rating: 8.5,
+        runtimeMinutes: 130,
+        posterUrl: '',
+        backdropUrl: '',
+        ambientColor: const Color(0xFF8B5CF6),
+        genres: const ['Sci-Fi'],
+        streamUrl: '',
+        hasFullMovieVideo: false,
+        isUpcoming: true,
+        requestCount: 41,
+      );
+      expect(pendingTitle.isFullVideoPending, isTrue);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VipDropRadarBanner(
+              title: pendingTitle,
+              hasAlert: true,
+              hasRequested4k: false,
+              isTicketUnlocked: false,
+              onRequest4k: () {},
+            ),
+          ),
+        ),
+      );
+
+      expect(find.textContaining('FULL MOVIE COMING SOON'), findsOneWidget);
+      expect(find.text('Listed ✓'), findsOneWidget);
+      expect(find.text('Trailer Live ✓'), findsOneWidget);
+      expect(find.text('4K Soon ⏳'), findsOneWidget);
+      expect(find.text('41 Waiting'), findsOneWidget);
+      expect(find.textContaining('Request Priority 4K'), findsOneWidget);
+
+      final liveTitle = MediaTitle(
+        id: 'live_1',
+        title: 'VIP TEST MOVIE',
+        tagline: '',
+        overview: '',
+        category: MediaCategory.hollywood,
+        languageLabel: 'Hindi Dubbed • English',
+        releaseYear: 2025,
+        releaseDate: DateTime(2025, 1, 1),
+        rating: 8.9,
+        runtimeMinutes: 130,
+        posterUrl: '',
+        backdropUrl: '',
+        ambientColor: const Color(0xFF8B5CF6),
+        genres: const ['Sci-Fi'],
+        streamUrl: 'https://video.gcore.live/hls/1/master.m3u8',
+        hasFullMovieVideo: true,
+      );
+      expect(liveTitle.isFullVideoReady, isTrue);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VipDropRadarBanner(
+              title: liveTitle,
+              hasAlert: true,
+              hasRequested4k: true,
+              isTicketUnlocked: false,
+              onRequest4k: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.text('VIP PREMIERE UNLOCKED • 4K LIVE!'), findsOneWidget);
+    },
+  );
 }

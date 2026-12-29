@@ -14,6 +14,7 @@ class PreferencesService extends ChangeNotifier {
   static const _kProgressKey = 'cineaura_watch_progress';
   static const _kAutoDeleteKey = 'cineaura_auto_delete_watched';
   static const _kUnlockedTicketsKey = 'cineaura_unlocked_tickets';
+  static const _kRequested4kKey = 'cineaura_requested_4k';
 
   SharedPreferences? _prefs;
 
@@ -22,6 +23,7 @@ class PreferencesService extends ChangeNotifier {
   Set<String> _watchlistIds = {};
   Set<String> _releaseAlertIds = {};
   Set<String> _unlockedTicketIds = {};
+  Set<String> _requested4kIds = {};
   Map<String, double> _watchProgress = {};
   bool _autoDeleteWatched = false;
 
@@ -30,6 +32,7 @@ class PreferencesService extends ChangeNotifier {
   Set<String> get watchlistIds => Set.unmodifiable(_watchlistIds);
   Set<String> get releaseAlertIds => Set.unmodifiable(_releaseAlertIds);
   Set<String> get unlockedTicketIds => Set.unmodifiable(_unlockedTicketIds);
+  Set<String> get requested4kIds => Set.unmodifiable(_requested4kIds);
   Map<String, double> get watchProgress => Map.unmodifiable(_watchProgress);
   bool get autoDeleteWatched => _autoDeleteWatched;
 
@@ -44,6 +47,8 @@ class PreferencesService extends ChangeNotifier {
     _releaseAlertIds = (_prefs?.getStringList(_kAlertsKey) ?? []).toSet();
     _unlockedTicketIds =
         (_prefs?.getStringList(_kUnlockedTicketsKey) ?? []).toSet();
+    _requested4kIds =
+        (_prefs?.getStringList(_kRequested4kKey) ?? []).toSet();
     _autoDeleteWatched = _prefs?.getBool(_kAutoDeleteKey) ?? false;
 
     final rawProgress = _prefs?.getString(_kProgressKey);
@@ -97,6 +102,23 @@ class PreferencesService extends ChangeNotifier {
       _unlockedTicketIds.toList(),
     );
     notifyListeners();
+  }
+
+  bool hasRequested4k(String id) => _requested4kIds.contains(id);
+
+  Future<bool> toggle4kRequest(String id) async {
+    final added = !_requested4kIds.contains(id);
+    if (added) {
+      _requested4kIds.add(id);
+    } else {
+      _requested4kIds.remove(id);
+    }
+    await _prefs?.setStringList(
+      _kRequested4kKey,
+      _requested4kIds.toList(),
+    );
+    notifyListeners();
+    return added;
   }
 
   double progressFor(String id) => _watchProgress[id] ?? 0.0;

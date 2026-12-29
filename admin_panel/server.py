@@ -326,6 +326,26 @@ class AdminHandler(BaseHTTPRequestHandler):
             self._send_json(status, data if isinstance(data, dict) else {"titles": data})
             return
 
+        if parsed.path == "/api/supabase/requests":
+            sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
+            sb_key = env.get("SUPABASE_ANON_KEY") or ""
+            if not sb_url or not sb_key:
+                self._send_json(400, {"error": "Supabase not configured"})
+                return
+            bearer = _AUTH_SESSION.get("access_token") or sb_key
+            headers = {"apikey": sb_key}
+            if not sb_key.startswith("sb_publishable_") or _AUTH_SESSION.get("access_token"):
+                headers["Authorization"] = f"Bearer {bearer}"
+            status, data = http_json(
+                f"{sb_url}/rest/v1/upload_requests?select=*&order=request_count.desc&limit=10",
+                headers=headers,
+            )
+            if status >= 400:
+                self._send_json(200, {"requests": []})
+            else:
+                self._send_json(200, {"requests": data if isinstance(data, list) else []})
+            return
+
         self._send_json(404, {"error": "Not found"})
 
     def do_POST(self):

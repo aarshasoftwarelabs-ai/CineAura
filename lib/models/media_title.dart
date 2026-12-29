@@ -113,6 +113,7 @@ class MediaTitle {
     required this.genres,
     required this.streamUrl,
     this.sourceType = VideoSourceType.directMp4,
+    this.hasFullMovieVideo = true,
     this.isSeries = false,
     this.isUpcoming = false,
     this.isJustReleased = false,
@@ -121,6 +122,7 @@ class MediaTitle {
     this.releaseCountdownLabel = '',
     this.releaseDate,
     this.tmdbId,
+    this.requestCount = 0,
     this.trailerYoutubeKey,
     this.youtubeFullVideoId,
     this.audioTracks = const [],
@@ -144,6 +146,7 @@ class MediaTitle {
   final List<String> genres;
   final String streamUrl;
   final VideoSourceType sourceType;
+  final bool hasFullMovieVideo;
   final bool isSeries;
   final bool isUpcoming;
   final bool isJustReleased;
@@ -152,6 +155,7 @@ class MediaTitle {
   final String releaseCountdownLabel;
   final DateTime? releaseDate;
   final int? tmdbId;
+  final int requestCount;
   final String? trailerYoutubeKey;
   final String? youtubeFullVideoId;
   final List<AudioTrackSource> audioTracks;
@@ -190,6 +194,9 @@ class MediaTitle {
 
   bool get isComingSoon => !isReleasedNow;
 
+  bool get isFullVideoReady => isReleasedNow && hasFullMovieVideo;
+  bool get isFullVideoPending => !isFullVideoReady;
+
   int get daysUntilRelease {
     if (releaseDate == null) return isUpcoming ? 30 : 0;
     final now = DateTime.now();
@@ -216,7 +223,10 @@ class MediaTitle {
       if (days <= 30) return 'IN $days DAYS';
       return formattedReleaseDate;
     }
-    return rating > 0 ? '${rating.toStringAsFixed(1)} ★' : 'RELEASED';
+    if (!hasFullMovieVideo) {
+      return '4K SOON';
+    }
+    return rating > 0 ? '${rating.toStringAsFixed(1)} ★' : '4K LIVE';
   }
 
   String get releaseMonthBucket {

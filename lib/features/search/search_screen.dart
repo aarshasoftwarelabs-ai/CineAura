@@ -241,9 +241,9 @@ class _SearchScreenState extends State<SearchScreen> {
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: title.isComingSoon
+                              color: title.isFullVideoPending
                                   ? CineAuraTheme.accentAmber
-                                      .withValues(alpha: 0.9)
+                                      .withValues(alpha: 0.92)
                                   : Colors.black.withValues(alpha: 0.65),
                               borderRadius: BorderRadius.circular(99),
                             ),
@@ -252,7 +252,7 @@ class _SearchScreenState extends State<SearchScreen> {
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w800,
-                                color: title.isComingSoon
+                                color: title.isFullVideoPending
                                     ? Colors.black
                                     : CineAuraTheme.goldHighlight,
                               ),

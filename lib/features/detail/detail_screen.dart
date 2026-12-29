@@ -8,6 +8,7 @@ import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
 import '../../widgets/poster_image.dart';
 import '../../widgets/ticket_tear_dialog.dart';
+import '../../widgets/vip_drop_radar_banner.dart';
 import '../player/youtube_trailer_player_screen.dart';
 
 /// Movie & Web Series Detail Screen with Spatial Hero Card Morph,
@@ -85,7 +86,10 @@ class _DetailScreenState extends State<DetailScreen> {
 
   Future<void> _handleWatchTap() async {
     final prefs = PreferencesService.instance;
-    if (widget.title.isUpcoming && !prefs.isTicketUnlocked(widget.title.id)) {
+    final needsPremiereTear = (widget.title.isUpcoming ||
+            prefs.hasReleaseAlert(widget.title.id)) &&
+        !prefs.isTicketUnlocked(widget.title.id);
+    if (needsPremiereTear) {
       final unlocked = await showTicketTearDialog(
         context: context,
         title: widget.title,
@@ -149,6 +153,8 @@ class _DetailScreenState extends State<DetailScreen> {
       builder: (context, _) {
         final inList = prefs.isInWatchlist(widget.title.id);
         final alerted = prefs.hasReleaseAlert(widget.title.id);
+        final requested4k = prefs.hasRequested4k(widget.title.id);
+        final ticketUnlocked = prefs.isTicketUnlocked(widget.title.id);
         final dlItem = vault.getById(widget.title.id);
 
         return Scaffold(
@@ -256,13 +262,13 @@ class _DetailScreenState extends State<DetailScreen> {
                                     vertical: 4,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: widget.title.isComingSoon
+                                    color: widget.title.isFullVideoPending
                                         ? CineAuraTheme.accentAmber.withValues(
                                             alpha: 0.2,
                                           )
                                         : Colors.white.withValues(alpha: 0.12),
                                     borderRadius: BorderRadius.circular(8),
-                                    border: widget.title.isComingSoon
+                                    border: widget.title.isFullVideoPending
                                         ? Border.all(
                                             color: CineAuraTheme.accentAmber
                                                 .withValues(alpha: 0.6),
@@ -272,9 +278,11 @@ class _DetailScreenState extends State<DetailScreen> {
                                   child: Text(
                                     widget.title.isComingSoon
                                         ? 'COMING • ${widget.title.smartReleaseBadge}'
-                                        : (widget.title.rating > 0
-                                            ? '${widget.title.rating.toStringAsFixed(1)} ★'
-                                            : 'RELEASED'),
+                                        : (widget.title.isFullVideoPending
+                                            ? '4K SOON • TRAILER'
+                                            : (widget.title.rating > 0
+                                                ? '${widget.title.rating.toStringAsFixed(1)} ★'
+                                                : '4K LIVE')),
                                     style: const TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w800,
@@ -371,13 +379,28 @@ class _DetailScreenState extends State<DetailScreen> {
                       ),
                     ),
 
-                    if (widget.title.isComingSoon) ...[
-                      _buildCountdownBanner(),
+                    if (widget.title.isFullVideoPending ||
+                        (alerted && !ticketUnlocked)) ...[
+                      VipDropRadarBanner(
+                        title: widget.title,
+                        hasAlert: alerted,
+                        hasRequested4k: requested4k,
+                        isTicketUnlocked: ticketUnlocked,
+                        onRequest4k: () async {
+                          HapticFeedback.mediumImpact();
+                          final added =
+                              await prefs.toggle4kRequest(widget.title.id);
+                          if (added) {
+                            CatalogService.instance
+                                .incrementUploadRequest(widget.title);
+                          }
+                        },
+                      ),
                       const SizedBox(height: 14),
                     ],
 
-                    // Row 1: Coming Soon -> Watch Trailer + Notify Me; Released -> Watch Movie + Trailer
-                    if (widget.title.isComingSoon)
+                    // Row 1: Stage 1 (Pending Full Movie) -> Watch Trailer + Notify Me; Stage 2 (Live) -> Tear Ticket or Watch Movie + Trailer
+                    if (widget.title.isFullVideoPending)
                       Row(
                         children: [
                           Expanded(
@@ -466,15 +489,19 @@ class _DetailScreenState extends State<DetailScreen> {
                                           ? CineAuraTheme.goldHighlight
                                           : Colors.white,
                                     ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      alerted ? 'Alert Set' : 'Notify Me',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 13.5,
-                                        color: alerted
-                                            ? CineAuraTheme.goldHighlight
-                                            : Colors.white,
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        alerted ? 'Reserved' : 'Notify Me',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                          color: alerted
+                                              ? CineAuraTheme.goldHighlight
+                                              : Colors.white,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -504,21 +531,29 @@ class _DetailScreenState extends State<DetailScreen> {
                                     ),
                                   ],
                                 ),
-                                child: const Row(
+                                child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Icon(
-                                      Icons.play_arrow_rounded,
+                                      alerted && !ticketUnlocked
+                                          ? Icons.confirmation_num_rounded
+                                          : Icons.play_arrow_rounded,
                                       color: Colors.black,
                                       size: 20,
                                     ),
-                                    SizedBox(width: 5),
-                                    Text(
-                                      'Watch Movie',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 14,
-                                        color: Colors.black,
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        alerted && !ticketUnlocked
+                                            ? 'Tear Ticket & Watch'
+                                            : 'Watch Movie',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 14,
+                                          color: Colors.black,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -582,7 +617,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     Row(
                       children: [
                         if (widget.title.isDownloadable &&
-                            widget.title.isReleasedNow) ...[
+                            widget.title.isFullVideoReady) ...[
                           Expanded(
                             child: _utilityPill(
                               icon: dlItem?.isCompleted == true
@@ -637,7 +672,7 @@ class _DetailScreenState extends State<DetailScreen> {
                             },
                           ),
                         ),
-                        if (widget.title.isReleasedNow) ...[
+                        if (widget.title.isFullVideoReady) ...[
                           const SizedBox(width: 8),
                           Expanded(
                             child: _utilityPill(
@@ -942,107 +977,6 @@ class _DetailScreenState extends State<DetailScreen> {
           ),
         );
       },
-    );
-  }
-
-  Widget _buildCountdownBanner() {
-    final rel = widget.title.releaseDate;
-    final now = DateTime.now();
-    final target = rel != null ? DateTime(rel.year, rel.month, rel.day) : now;
-    final diff = target.isAfter(now) ? target.difference(now) : Duration.zero;
-    final days = diff.inDays;
-    final hours = diff.inHours % 24;
-    final mins = diff.inMinutes % 60;
-    final secs = diff.inSeconds % 60;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: CineAuraTheme.smokedCharcoal,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: CineAuraTheme.accentAmber.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.event_available_rounded,
-                size: 16,
-                color: CineAuraTheme.goldHighlight,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  rel != null
-                      ? 'RELEASING ON ${widget.title.formattedReleaseDate.toUpperCase()}'
-                      : 'COMING SOON • OFFICIAL RELEASE PENDING',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.7,
-                    color: CineAuraTheme.goldHighlight,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (rel != null) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                _countdownBox('$days'.padLeft(2, '0'), 'DAYS'),
-                const SizedBox(width: 8),
-                _countdownBox('$hours'.padLeft(2, '0'), 'HRS'),
-                const SizedBox(width: 8),
-                _countdownBox('$mins'.padLeft(2, '0'), 'MIN'),
-                const SizedBox(width: 8),
-                _countdownBox('$secs'.padLeft(2, '0'), 'SEC'),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _countdownBox(String value, String label) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-        ),
-        child: Column(
-          children: [
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-                color: CineAuraTheme.goldHighlight,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 

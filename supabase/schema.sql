@@ -156,6 +156,44 @@ create policy "Authenticated admins can write video_sources"
 
 grant insert, update, delete on public.titles, public.video_sources to authenticated;
 
+-- Fan Demand Tracker ("Request Priority 4K Upload" votes shown in Render Admin Panel)
+create table if not exists public.upload_requests (
+  request_key text primary key,
+  tmdb_id bigint,
+  title text not null,
+  category text not null default 'hollywood',
+  request_count int not null default 1,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.upload_requests enable row level security;
+
+drop policy if exists "Public can read upload requests" on public.upload_requests;
+create policy "Public can read upload requests"
+  on public.upload_requests for select using (true);
+
+grant select on public.upload_requests to anon, authenticated;
+
+create or replace function public.increment_upload_request(
+  p_key text,
+  p_tmdb_id bigint,
+  p_title text,
+  p_category text
+) returns void
+language plpgsql
+security definer
+as $$
+begin
+  insert into public.upload_requests (request_key, tmdb_id, title, category, request_count, updated_at)
+  values (p_key, p_tmdb_id, p_title, p_category, 1, now())
+  on conflict (request_key) do update
+  set request_count = public.upload_requests.request_count + 1,
+      updated_at = now();
+end;
+$$;
+
+grant execute on function public.increment_upload_request(text, bigint, text, text) to anon, authenticated;
+
 -- Example: How to attach Full Movies & Multi-Audio (Hindi Dubbed + English, or Gujarati-only)
 -- insert into public.titles (title, category, original_language, media_type, poster_url, status)
 -- values ('MY HOLLYWOOD FILM', 'hollywood', 'en', 'movie', 'https://image.tmdb.org/t/p/w780/...', 'released');

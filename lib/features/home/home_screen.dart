@@ -500,7 +500,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       vertical: 5,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: title.isComingSoon
+                                      color: title.isFullVideoPending
                                           ? CineAuraTheme.accentAmber
                                               .withValues(alpha: 0.88)
                                           : (title.isJustReleased
@@ -518,13 +518,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                     child: Text(
                                       title.isComingSoon
                                           ? 'COMING • ${title.smartReleaseBadge}'
-                                          : (title.isJustReleased
-                                              ? 'RELEASED • ${title.smartReleaseBadge}'
-                                              : '${title.category.label.toUpperCase()} • ${title.smartReleaseBadge}'),
+                                          : (title.isFullVideoPending
+                                              ? '4K SOON • TRAILER'
+                                              : '4K LIVE • ${title.smartReleaseBadge}'),
                                       style: TextStyle(
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w800,
-                                        color: title.isComingSoon
+                                        color: title.isFullVideoPending
                                             ? Colors.black
                                             : Colors.white,
                                       ),
@@ -571,7 +571,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         Row(
                                           children: [
                                             GestureDetector(
-                                              onTap: () => title.isComingSoon
+                                              onTap: () => title.isFullVideoPending
                                                   ? widget.onOpenDetail(title)
                                                   : widget.onPlayTitle(title),
                                               child: Container(
@@ -590,9 +590,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                                       MainAxisSize.min,
                                                   children: [
                                                     Icon(
-                                                      title.isComingSoon
+                                                      title.isFullVideoPending
                                                           ? Icons
-                                                              .event_available_rounded
+                                                              .confirmation_num_rounded
                                                           : Icons
                                                               .play_arrow_rounded,
                                                       color: Colors.black,
@@ -600,8 +600,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                                     ),
                                                     const SizedBox(width: 4),
                                                     Text(
-                                                      title.isComingSoon
-                                                          ? 'Release Info'
+                                                      title.isFullVideoPending
+                                                          ? 'VIP Coming Soon'
                                                           : 'Watch Now',
                                                       style: const TextStyle(
                                                         color: Colors.black,
@@ -893,9 +893,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                 vertical: 3,
                               ),
                               decoration: BoxDecoration(
-                                color: title.isComingSoon
+                                color: title.isFullVideoPending
                                     ? CineAuraTheme.accentAmber
-                                        .withValues(alpha: 0.9)
+                                        .withValues(alpha: 0.92)
                                     : Colors.black.withValues(alpha: 0.65),
                                 borderRadius: BorderRadius.circular(99),
                               ),
@@ -904,7 +904,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 style: TextStyle(
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w800,
-                                  color: title.isComingSoon
+                                  color: title.isFullVideoPending
                                       ? Colors.black
                                       : CineAuraTheme.goldHighlight,
                                 ),
