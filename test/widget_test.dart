@@ -34,6 +34,50 @@ void main() {
     expect(decryptedSlice, equals(Uint8List.sublistView(plain, 37, 90)));
   });
 
+  test('Hollywood exposes Hindi Dubbed & English while Gujarati stays strictly Gujarati', () {
+    const hollywood = MediaTitle(
+      id: 'hw_1',
+      title: 'NEON',
+      tagline: '',
+      overview: '',
+      category: MediaCategory.hollywood,
+      languageLabel: 'Hindi Dubbed • English',
+      releaseYear: 2026,
+      rating: 8.5,
+      runtimeMinutes: 120,
+      posterUrl: '',
+      backdropUrl: '',
+      ambientColor: Color(0xFF8B5CF6),
+      genres: ['Action'],
+      streamUrl: '',
+    );
+    expect(
+      hollywood.effectiveAudioTracks.map((t) => t.label).toList(),
+      equals(['Hindi Dubbed', 'English']),
+    );
+
+    const gujarati = MediaTitle(
+      id: 'gu_1',
+      title: 'AGANTUK',
+      tagline: '',
+      overview: '',
+      category: MediaCategory.gujarati,
+      languageLabel: 'Gujarati',
+      releaseYear: 2026,
+      rating: 8.9,
+      runtimeMinutes: 130,
+      posterUrl: '',
+      backdropUrl: '',
+      ambientColor: Color(0xFFF59E0B),
+      genres: ['Drama'],
+      streamUrl: '',
+    );
+    expect(
+      gujarati.effectiveAudioTracks.map((t) => t.label).toList(),
+      equals(['Gujarati']),
+    );
+  });
+
   testWidgets(
     'CineAura onboarding flows to Home Arc Fan and Frosted Glass Nav Bar',
     (WidgetTester tester) async {

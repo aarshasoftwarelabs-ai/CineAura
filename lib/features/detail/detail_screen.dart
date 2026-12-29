@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../core/services/catalog_service.dart';
 import '../../core/services/download_vault_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
 import '../../widgets/poster_image.dart';
 import '../../widgets/ticket_tear_dialog.dart';
+import '../player/youtube_trailer_player_screen.dart';
 
 /// Movie & Web Series Detail Screen with Spatial Hero Card Morph,
-/// interactive holographic tilt backdrop, live Download progress ring,
-/// Rive-style watchlist/notify toggles, and Season/Episode drawer.
+/// interactive holographic tilt backdrop, audio language pills (Hindi Dubbed /
+/// English / Gujarati), live TMDB Trailer player, and Download progress ring.
 class DetailScreen extends StatefulWidget {
   const DetailScreen({
     super.key,
@@ -18,7 +20,11 @@ class DetailScreen extends StatefulWidget {
   });
 
   final MediaTitle title;
-  final void Function(MediaTitle title, {EpisodeItem? episode}) onPlay;
+  final void Function(
+    MediaTitle title, {
+    EpisodeItem? episode,
+    AudioTrackSource? audioTrack,
+  }) onPlay;
 
   @override
   State<DetailScreen> createState() => _DetailScreenState();
@@ -26,7 +32,28 @@ class DetailScreen extends StatefulWidget {
 
 class _DetailScreenState extends State<DetailScreen> {
   int _selectedSeason = 1;
+  int _selectedAudioIdx = 0;
+  bool _loadingTrailer = false;
+  List<CastMember> _cast = const [];
+  bool _loadingCast = true;
   Offset _tilt = Offset.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCastAndDetails();
+  }
+
+  Future<void> _loadCastAndDetails() async {
+    final res = await CatalogService.instance.fetchTmdbDetailsAndCast(
+      widget.title,
+    );
+    if (!mounted) return;
+    setState(() {
+      _cast = res.cast;
+      _loadingCast = false;
+    });
+  }
 
   List<int> get _seasons {
     final set = widget.title.episodes.map((e) => e.seasonNumber).toSet().toList()
@@ -37,6 +64,11 @@ class _DetailScreenState extends State<DetailScreen> {
   List<EpisodeItem> get _seasonEpisodes => widget.title.episodes
       .where((e) => e.seasonNumber == _selectedSeason)
       .toList();
+
+  AudioTrackSource get _activeAudioTrack {
+    final tracks = widget.title.effectiveAudioTracks;
+    return tracks[_selectedAudioIdx.clamp(0, tracks.length - 1)];
+  }
 
   Future<void> _handleWatchTap() async {
     final prefs = PreferencesService.instance;
@@ -53,6 +85,37 @@ class _DetailScreenState extends State<DetailScreen> {
       episode: widget.title.episodes.isNotEmpty
           ? widget.title.episodes.first
           : null,
+      audioTrack: _activeAudioTrack,
+    );
+  }
+
+  Future<void> _handleTrailerTap() async {
+    if (_loadingTrailer) return;
+    HapticFeedback.selectionClick();
+    setState(() => _loadingTrailer = true);
+    final key = await CatalogService.instance.fetchTmdbTrailerKey(widget.title);
+    if (!mounted) return;
+    setState(() => _loadingTrailer = false);
+
+    if (key == null || key.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Official trailer not available on TMDB for this title.'),
+        ),
+      );
+      return;
+    }
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => YoutubeTrailerPlayerScreen(
+          title: widget.title,
+          videoId: key,
+          isFullMovie: false,
+          audioLabel: _activeAudioTrack.label,
+          onWatchFullMovie: _handleWatchTap,
+        ),
+      ),
     );
   }
 
@@ -206,14 +269,82 @@ class _DetailScreenState extends State<DetailScreen> {
                 padding: const EdgeInsets.fromLTRB(18, 12, 18, 40),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
-                    // Primary Action Bar
+                    // Audio Language Selector (Hindi Dubbed / English for Hollywood, strictly Gujarati for Gujarati)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Text(
+                            'Audio:',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF9CA3AF),
+                            ),
+                          ),
+                          ...List.generate(
+                            widget.title.effectiveAudioTracks.length,
+                            (idx) {
+                              final track =
+                                  widget.title.effectiveAudioTracks[idx];
+                              final active = idx == _selectedAudioIdx;
+                              return GestureDetector(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _selectedAudioIdx = idx);
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 220),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: active
+                                        ? CineAuraTheme.primaryViolet.withValues(
+                                            alpha: 0.28,
+                                          )
+                                        : Colors.white.withValues(alpha: 0.07),
+                                    borderRadius: BorderRadius.circular(99),
+                                    border: Border.all(
+                                      color: active
+                                          ? CineAuraTheme.goldHighlight
+                                          : Colors.white.withValues(
+                                              alpha: 0.14,
+                                            ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    track.label,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: active
+                                          ? FontWeight.w800
+                                          : FontWeight.w500,
+                                      color: active
+                                          ? CineAuraTheme.goldHighlight
+                                          : Colors.white70,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // Primary Action Bar (Full Movie + Official Trailer + Download + Watchlist)
                     Row(
                       children: [
                         Expanded(
                           child: GestureDetector(
                             onTap: _handleWatchTap,
                             child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 15),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
                               decoration: BoxDecoration(
                                 gradient: CineAuraTheme.primaryCtaGradient,
                                 borderRadius: BorderRadius.circular(99),
@@ -233,18 +364,21 @@ class _DetailScreenState extends State<DetailScreen> {
                                     Icons.play_arrow_rounded,
                                     color: Colors.black,
                                   ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    widget.title.isUpcoming &&
-                                            !prefs.isTicketUnlocked(
-                                              widget.title.id,
-                                            )
-                                        ? 'Tear Premiere Ticket'
-                                        : 'Watch Now',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 15,
-                                      color: Colors.black,
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      widget.title.isUpcoming &&
+                                              !prefs.isTicketUnlocked(
+                                                widget.title.id,
+                                              )
+                                          ? 'Tear Ticket'
+                                          : 'Watch Movie',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 14,
+                                        color: Colors.black,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -252,7 +386,51 @@ class _DetailScreenState extends State<DetailScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: _handleTrailerTap,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 14,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(99),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.2),
+                              ),
+                            ),
+                            child: _loadingTrailer
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Row(
+                                    children: [
+                                      Icon(
+                                        Icons.ondemand_video_rounded,
+                                        size: 18,
+                                        color: CineAuraTheme.goldHighlight,
+                                      ),
+                                      SizedBox(width: 5),
+                                      Text(
+                                        'Trailer',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
                         if (widget.title.isDownloadable)
                           _DownloadRingButton(
                             item: dlItem,
@@ -266,11 +444,14 @@ class _DetailScreenState extends State<DetailScreen> {
                               } else if (!dlItem.isCompleted) {
                                 vault.pauseDownload(dlItem.id);
                               } else {
-                                widget.onPlay(widget.title);
+                                widget.onPlay(
+                                  widget.title,
+                                  audioTrack: _activeAudioTrack,
+                                );
                               }
                             },
                           ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         _circleButton(
                           icon: inList
                               ? Icons.favorite_rounded
@@ -282,7 +463,7 @@ class _DetailScreenState extends State<DetailScreen> {
                             prefs.toggleWatchlist(widget.title.id);
                           },
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         _circleButton(
                           icon: alerted
                               ? Icons.notifications_active_rounded
@@ -306,6 +487,87 @@ class _DetailScreenState extends State<DetailScreen> {
                         height: 1.5,
                       ),
                     ),
+
+                    const SizedBox(height: 22),
+                    const Text(
+                      'Cast & Actors',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (_loadingCast)
+                      const SizedBox(
+                        height: 92,
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: CineAuraTheme.primaryViolet,
+                          ),
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        height: 112,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _cast.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 12),
+                          itemBuilder: (context, idx) {
+                            final actor = _cast[idx];
+                            return SizedBox(
+                              width: 78,
+                              child: Column(
+                                children: [
+                                  ClipOval(
+                                    child: Container(
+                                      width: 60,
+                                      height: 60,
+                                      color: CineAuraTheme.smokedCharcoal,
+                                      child: actor.profileUrl.isNotEmpty
+                                          ? PosterImage(
+                                              url: actor.profileUrl,
+                                              width: 60,
+                                              height: 60,
+                                              memCacheWidth: 185,
+                                            )
+                                          : const Icon(
+                                              Icons.person_rounded,
+                                              color: Colors.white54,
+                                              size: 30,
+                                            ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    actor.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  Text(
+                                    actor.character,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      color: Color(0xFF9CA3AF),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
 
                     if (widget.title.isSeries &&
                         widget.title.episodes.isNotEmpty) ...[
@@ -379,8 +641,11 @@ class _DetailScreenState extends State<DetailScreen> {
                             ),
                           ),
                           child: InkWell(
-                            onTap: () =>
-                                widget.onPlay(widget.title, episode: ep),
+                            onTap: () => widget.onPlay(
+                              widget.title,
+                              episode: ep,
+                              audioTrack: _activeAudioTrack,
+                            ),
                             child: Row(
                               children: [
                                 ClipRRect(

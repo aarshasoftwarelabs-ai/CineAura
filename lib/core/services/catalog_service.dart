@@ -83,6 +83,11 @@ class CatalogService {
       BaseOptions(
         connectTimeout: const Duration(seconds: 8),
         receiveTimeout: const Duration(seconds: 10),
+        headers: {
+          'accept': 'application/json',
+          if (AppConfig.tmdbReadToken.isNotEmpty)
+            'Authorization': 'Bearer ${AppConfig.tmdbReadToken}',
+        },
       ),
     );
     if (resolvedIp != null) {
@@ -183,6 +188,140 @@ class CatalogService {
     return combined;
   }
 
+  final Map<String, String?> _trailerCache = {};
+  final Map<String, List<CastMember>> _castCache = {};
+
+  /// Fetches both Actors/Cast and Official YouTube Trailer in one TMDB call.
+  Future<({List<CastMember> cast, String? trailerKey})>
+      fetchTmdbDetailsAndCast(MediaTitle title) async {
+    if (!title.id.startsWith('tmdb_')) {
+      return (
+        cast: title.cast.isNotEmpty ? title.cast : _fallbackCastFor(title),
+        trailerKey: title.trailerYoutubeKey,
+      );
+    }
+    if (_castCache.containsKey(title.id)) {
+      return (
+        cast: _castCache[title.id]!,
+        trailerKey: _trailerCache[title.id],
+      );
+    }
+    if (!AppConfig.hasTmdb) {
+      return (cast: _fallbackCastFor(title), trailerKey: title.trailerYoutubeKey);
+    }
+
+    final parts = title.id.split('_');
+    if (parts.length < 3) {
+      return (cast: _fallbackCastFor(title), trailerKey: null);
+    }
+    final kind = parts[1] == 'tv' ? 'tv' : 'movie';
+    final numericId = parts[2];
+
+    try {
+      final client = await _getTmdbClient();
+      final resp = await client.get<Map<String, dynamic>>(
+        '${AppConfig.tmdbBaseUrl}/$kind/$numericId',
+        queryParameters: {
+          if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
+          'append_to_response': 'credits,videos',
+        },
+      );
+      final data = resp.data ?? const {};
+
+      // Parse Actors / Cast
+      final rawCast =
+          (data['credits']?['cast'] as List<dynamic>?) ?? const [];
+      final castList = rawCast.take(12).map((c) {
+        final actor = c as Map<String, dynamic>;
+        final profile = actor['profile_path'] as String?;
+        return CastMember(
+          name: (actor['name'] as String?) ?? 'Actor',
+          character: (actor['character'] as String?) ?? 'Lead Role',
+          profileUrl:
+              profile != null ? '${AppConfig.tmdbProfileBase}$profile' : '',
+        );
+      }).toList();
+
+      // Parse Official YouTube Trailer
+      final rawVideos =
+          (data['videos']?['results'] as List<dynamic>?) ?? const [];
+      String? bestKey;
+      for (final raw in rawVideos) {
+        final v = raw as Map<String, dynamic>;
+        if (v['site'] == 'YouTube' && v['key'] is String) {
+          final type = (v['type'] as String? ?? '').toLowerCase();
+          bestKey ??= v['key'] as String;
+          if (type == 'trailer') {
+            bestKey = v['key'] as String;
+            break;
+          }
+        }
+      }
+
+      _castCache[title.id] = castList;
+      _trailerCache[title.id] = bestKey;
+      return (cast: castList, trailerKey: bestKey);
+    } catch (_) {
+      return (cast: _fallbackCastFor(title), trailerKey: null);
+    }
+  }
+
+  List<CastMember> _fallbackCastFor(MediaTitle title) {
+    return switch (title.category) {
+      MediaCategory.gujarati => const [
+          CastMember(
+            name: 'Malhar Thakar',
+            character: 'Dev',
+            profileUrl: '',
+          ),
+          CastMember(
+            name: 'Janki Bodiwala',
+            character: 'Maya',
+            profileUrl: '',
+          ),
+          CastMember(
+            name: 'Yash Soni',
+            character: 'Inspector Aarav',
+            profileUrl: '',
+          ),
+        ],
+      MediaCategory.bollywood => const [
+          CastMember(
+            name: 'Vikramaditya Sen',
+            character: 'Kabir',
+            profileUrl: '',
+          ),
+          CastMember(
+            name: 'Ananya Deshmukh',
+            character: 'Meera',
+            profileUrl: '',
+          ),
+        ],
+      _ => const [
+          CastMember(
+            name: 'Lead Cast',
+            character: 'Main Ensemble',
+            profileUrl: '',
+          ),
+          CastMember(
+            name: 'Supporting Cast',
+            character: 'Featured Role',
+            profileUrl: '',
+          ),
+        ],
+    };
+  }
+
+  /// Fetches the official YouTube trailer key from TMDB `/videos` for any
+  /// `tmdb_mv_<id>` or `tmdb_tv_<id>` title, using our DoH-enabled client.
+  Future<String?> fetchTmdbTrailerKey(MediaTitle title) async {
+    if (title.trailerYoutubeKey != null && title.trailerYoutubeKey!.isNotEmpty) {
+      return title.trailerYoutubeKey;
+    }
+    final res = await fetchTmdbDetailsAndCast(title);
+    return res.trailerKey;
+  }
+
   Future<List<MediaTitle>> _fetchArchivePublicMovies() async {
     try {
       final resp = await _dio.get<Map<String, dynamic>>(
@@ -191,7 +330,7 @@ class CatalogService {
           'q': 'mediatype:movies AND collection:feature_films',
           'fl[]': 'identifier,title,description,year',
           'sort[]': 'downloads desc',
-          'rows': 4,
+          'rows': 10,
           'page': 1,
           'output': 'json',
         },
@@ -200,7 +339,7 @@ class CatalogService {
           (resp.data?['response']?['docs'] as List<dynamic>?) ?? const [];
       final movies = <MediaTitle>[];
 
-      for (final raw in docs.take(3)) {
+      for (final raw in docs.take(8)) {
         final doc = raw as Map<String, dynamic>;
         final id = doc['identifier'] as String?;
         final title = doc['title'] as String?;
@@ -345,7 +484,7 @@ class CatalogService {
     try {
       final rows = await Supabase.instance.client
           .from('titles')
-          .select()
+          .select('*, video_sources(*)')
           .inFilter('status', ['released', 'upcoming'])
           .order('release_at', ascending: false)
           .limit(20);
@@ -356,26 +495,78 @@ class CatalogService {
           (c) => c.slug == catStr,
           orElse: () => MediaCategory.hollywood,
         );
+        final rawSources = (r['video_sources'] as List<dynamic>?) ?? const [];
+        final tracks = <AudioTrackSource>[];
+        String primaryStream = _sampleStreams[1];
+        String? primaryYtId;
+        var downloadable = true;
+
+        for (final sRaw in rawSources) {
+          final s = sRaw as Map<String, dynamic>;
+          final sType = s['source_type'] as String? ?? 'r2_mp4';
+          final sUrl = s['stream_url'] as String? ?? '';
+          final ytId = s['youtube_video_id'] as String?;
+          final langs = (s['audio_languages'] as List<dynamic>?) ?? const ['en'];
+          downloadable = (s['is_downloadable'] as bool?) ?? (sType != 'youtube_official');
+          if (sUrl.isNotEmpty) primaryStream = sUrl;
+          if (ytId != null && ytId.isNotEmpty) primaryYtId ??= ytId;
+
+          for (final l in langs) {
+            final code = l.toString().toLowerCase();
+            final label = switch (code) {
+              'hi' => category == MediaCategory.hollywood ? 'Hindi Dubbed' : 'Hindi',
+              'gu' => 'Gujarati',
+              'en' => 'English',
+              _ => code.toUpperCase(),
+            };
+            tracks.add(
+              AudioTrackSource(
+                languageCode: code,
+                label: label,
+                streamUrl: sUrl,
+                youtubeVideoId: ytId,
+                isDubbed: category == MediaCategory.hollywood && code == 'hi',
+              ),
+            );
+          }
+        }
+
+        // Gujarati movies stay strictly in Gujarati
+        final filteredTracks = category == MediaCategory.gujarati
+            ? tracks.where((t) => t.languageCode == 'gu').toList()
+            : tracks;
+
         return MediaTitle(
           id: 'sb_${r['id']}',
           title: ((r['title'] as String?) ?? 'Untitled').toUpperCase(),
           tagline: (r['tagline'] as String?) ?? 'Live from Supabase',
           overview: (r['overview'] as String?) ?? '',
           category: category,
-          languageLabel: ((r['original_language'] as String?) ?? 'en').toUpperCase(),
+          languageLabel: category == MediaCategory.gujarati
+              ? 'Gujarati'
+              : (category == MediaCategory.hollywood
+                  ? 'Hindi Dubbed • English'
+                  : ((r['original_language'] as String?) ?? 'hi').toUpperCase()),
           releaseYear: 2026,
           rating: ((r['rating'] as num?)?.toDouble()) ?? 8.0,
           runtimeMinutes: (r['runtime_minutes'] as num?)?.toInt() ?? 120,
           posterUrl: (r['poster_url'] as String?) ?? _curatedCatalog.first.posterUrl,
           backdropUrl:
               (r['backdrop_url'] as String?) ?? _curatedCatalog.first.backdropUrl,
-          ambientColor: category.index == 4
+          ambientColor: category == MediaCategory.gujarati
               ? const Color(0xFFF59E0B)
               : const Color(0xFF8B5CF6),
           genres: ((r['genres'] as List<dynamic>?) ?? [category.label])
               .map((g) => g.toString())
               .toList(),
-          streamUrl: _sampleStreams[1],
+          streamUrl: primaryStream,
+          sourceType: primaryYtId != null
+              ? VideoSourceType.officialStream
+              : VideoSourceType.directMp4,
+          youtubeFullVideoId: primaryYtId,
+          trailerYoutubeKey: r['trailer_yt_key'] as String?,
+          audioTracks: filteredTracks,
+          isDownloadable: downloadable,
           isSeries: r['media_type'] == 'series',
           isUpcoming: r['status'] == 'upcoming',
           isJustReleased: r['status'] == 'released',
@@ -402,14 +593,17 @@ class CatalogService {
       final resp = await client.get<Map<String, dynamic>>(
         '${AppConfig.tmdbBaseUrl}/$endpoint',
         queryParameters: {
-          'api_key': AppConfig.tmdbApiKey,
+          if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
           'with_original_language': ?langFilter,
           'region': ?region,
           if (endpoint.startsWith('discover')) 'sort_by': 'popularity.desc',
         },
       );
       final results = (resp.data?['results'] as List<dynamic>?) ?? const [];
-      final mapped = results.take(5).map((r) {
+      final mapped = results
+          .where((r) => (r as Map<String, dynamic>)['poster_path'] != null)
+          .take(8)
+          .map((r) {
         final m = r as Map<String, dynamic>;
         final poster = m['poster_path'] as String?;
         final backdrop = m['backdrop_path'] as String?;
@@ -423,14 +617,16 @@ class CatalogService {
         final langDisplay = switch (langCode) {
           'gu' => 'Gujarati',
           'hi' => 'Hindi',
-          'en' => 'English',
+          'en' => category == MediaCategory.hollywood
+              ? 'Hindi Dubbed • English'
+              : 'English',
           _ => langCode.toUpperCase(),
         };
 
         return MediaTitle(
           id: 'tmdb_${isSeries ? 'tv' : 'mv'}_${m['id']}',
           title: rawTitle.toUpperCase(),
-          tagline: 'Synced Live via TMDB API',
+          tagline: 'TMDB Official Trailer & Preview',
           overview: (m['overview'] as String?)?.isNotEmpty == true
               ? m['overview'] as String
               : 'Live discovery metadata fetched from TMDB.',

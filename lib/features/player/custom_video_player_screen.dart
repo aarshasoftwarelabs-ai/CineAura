@@ -27,12 +27,14 @@ class CustomVideoPlayerScreen extends StatefulWidget {
     super.key,
     required this.title,
     this.episode,
+    this.initialAudioTrack,
     this.initialPosition = Duration.zero,
     this.offlineUri,
   });
 
   final MediaTitle title;
   final EpisodeItem? episode;
+  final AudioTrackSource? initialAudioTrack;
   final Duration initialPosition;
   final Uri? offlineUri;
 
@@ -46,6 +48,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
   bool _initializing = true;
   String? _error;
 
+  late AudioTrackSource _currentAudio;
   bool _showControls = true;
   bool _isLocked = false;
   bool _cinemaDim = false;
@@ -63,6 +66,8 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
   @override
   void initState() {
     super.initState();
+    _currentAudio =
+        widget.initialAudioTrack ?? widget.title.effectiveAudioTracks.first;
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
@@ -71,7 +76,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
     _initPlayer();
   }
 
-  Future<void> _initPlayer() async {
+  Future<void> _initPlayer({Duration? seekAt}) async {
     try {
       Uri playbackUri;
       if (widget.offlineUri != null) {
@@ -82,16 +87,19 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
             : widget.title.id;
         final vaultUri = await DownloadVaultService.instance
             .getOfflinePlaybackUri(itemId);
-        playbackUri =
-            vaultUri ??
-            Uri.parse(widget.episode?.streamUrl ?? widget.title.streamUrl);
+        final fallbackUrl = _currentAudio.streamUrl.isNotEmpty
+            ? _currentAudio.streamUrl
+            : (widget.episode?.streamUrl ?? widget.title.streamUrl);
+        playbackUri = vaultUri ?? Uri.parse(fallbackUrl);
       }
 
+      final prev = _controller;
       final ctrl = VideoPlayerController.networkUrl(playbackUri);
       await ctrl.initialize();
       await ctrl.setVolume(_volume);
-      if (widget.initialPosition > Duration.zero) {
-        await ctrl.seekTo(widget.initialPosition);
+      final targetPos = seekAt ?? widget.initialPosition;
+      if (targetPos > Duration.zero) {
+        await ctrl.seekTo(targetPos);
       }
       await ctrl.play();
       ctrl.addListener(_onPlayerTick);
@@ -104,6 +112,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
         _controller = ctrl;
         _initializing = false;
       });
+      await prev?.dispose();
       _scheduleAutoHide();
     } catch (e) {
       if (!mounted) return;
@@ -112,6 +121,27 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
         _initializing = false;
       });
     }
+  }
+
+  Future<void> _switchAudioTrack() async {
+    final tracks = widget.title.effectiveAudioTracks;
+    if (tracks.length <= 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Audio locked to ${_currentAudio.label}')),
+      );
+      return;
+    }
+    HapticFeedback.selectionClick();
+    final curIdx = tracks.indexWhere(
+      (t) => t.languageCode == _currentAudio.languageCode,
+    );
+    final next = tracks[(curIdx + 1) % tracks.length];
+    final pos = _controller?.value.position ?? Duration.zero;
+    setState(() {
+      _currentAudio = next;
+      _initializing = true;
+    });
+    await _initPlayer(seekAt: pos);
   }
 
   void _onPlayerTick() {
@@ -625,7 +655,12 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                     await ctrl?.setPlaybackSpeed(next);
                                   },
                                 ),
-                                const SizedBox(width: 14),
+                                const SizedBox(width: 10),
+                                _hudPill(
+                                  label: 'Audio: ${_currentAudio.label}',
+                                  onTap: _switchAudioTrack,
+                                ),
+                                const SizedBox(width: 10),
                                 _hudPill(
                                   label: widget.offlineUri != null
                                       ? 'AES-CTR Offline'

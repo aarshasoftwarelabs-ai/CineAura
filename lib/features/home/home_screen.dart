@@ -139,20 +139,43 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     _buildContinueWatchingRow(),
                     const SizedBox(height: 22),
-                    _buildSectionTitle(
-                      'Just Released Today',
-                      badge: 'LIVE SYNC',
-                    ),
-                    const SizedBox(height: 12),
-                    _buildPosterRail(
-                      filtered.isEmpty ? widget.catalog : filtered,
-                      showRank: false,
-                    ),
-                    const SizedBox(height: 24),
+                    if (_selectedCategory == MediaCategory.all) ...[
+                      _buildCategoryRail(
+                        title: 'Gujarati Cinema',
+                        category: MediaCategory.gujarati,
+                        badge: 'GUJARATI',
+                      ),
+                      _buildCategoryRail(
+                        title: 'Bollywood Hits',
+                        category: MediaCategory.bollywood,
+                        badge: 'HINDI',
+                      ),
+                      _buildCategoryRail(
+                        title: 'Hollywood • Hindi Dubbed & English',
+                        category: MediaCategory.hollywood,
+                        badge: 'DUAL AUDIO',
+                      ),
+                      _buildCategoryRail(
+                        title: 'Binge Web Series',
+                        category: MediaCategory.webSeries,
+                        badge: 'SERIES',
+                      ),
+                    ] else ...[
+                      _buildSectionTitle(
+                        '${_selectedCategory.label} Spotlight',
+                        badge: 'LIVE SYNC',
+                      ),
+                      const SizedBox(height: 12),
+                      _buildPosterRail(
+                        filtered.isEmpty ? widget.catalog : filtered,
+                        showRank: false,
+                      ),
+                    ],
+                    const SizedBox(height: 14),
                     _buildSectionTitle('Top Picks • Gujarat & India'),
                     const SizedBox(height: 12),
                     _buildPosterRail(
-                      widget.catalog.reversed.toList(),
+                      filtered.isEmpty ? widget.catalog : filtered,
                       showRank: true,
                     ),
                   ],
@@ -767,6 +790,24 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         },
       ),
+    );
+  }
+
+  Widget _buildCategoryRail({
+    required String title,
+    required MediaCategory category,
+    required String badge,
+  }) {
+    final items = widget.catalog.where((m) => m.category == category).toList();
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildSectionTitle(title, badge: badge),
+        const SizedBox(height: 12),
+        _buildPosterRail(items, showRank: false),
+        const SizedBox(height: 22),
+      ],
     );
   }
 

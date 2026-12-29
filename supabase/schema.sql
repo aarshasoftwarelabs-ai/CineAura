@@ -130,3 +130,10 @@ create policy "Users manage own watchlist"
 
 create policy "Users manage own release alerts"
   on public.release_alerts for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Example: How to attach Full Movies & Multi-Audio (Hindi Dubbed + English, or Gujarati-only)
+-- insert into public.titles (title, category, original_language, media_type, poster_url, status)
+-- values ('MY HOLLYWOOD FILM', 'hollywood', 'en', 'movie', 'https://image.tmdb.org/t/p/w780/...', 'released');
+-- insert into public.video_sources (title_id, source_type, stream_url, audio_languages, is_downloadable)
+-- values ('<title_uuid>', 'r2_mp4', 'https://your-cdn/film-hindi-dub.mp4', '{hi}', true),
+--        ('<title_uuid>', 'r2_mp4', 'https://your-cdn/film-english.mp4', '{en}', true);

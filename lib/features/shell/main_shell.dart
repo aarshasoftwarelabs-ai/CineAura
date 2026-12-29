@@ -10,6 +10,7 @@ import '../detail/detail_screen.dart';
 import '../explore/explore_screen.dart';
 import '../home/home_screen.dart';
 import '../player/custom_video_player_screen.dart';
+import '../player/youtube_trailer_player_screen.dart';
 import '../search/search_screen.dart';
 import '../vault/vault_screen.dart';
 
@@ -59,7 +60,8 @@ class _MainShellState extends State<MainShell> {
           opacity: anim,
           child: DetailScreen(
             title: title,
-            onPlay: (t, {episode}) => _launchPlayer(t, episode: episode),
+            onPlay: (t, {episode, audioTrack}) =>
+                _launchPlayer(t, episode: episode, audioTrack: audioTrack),
           ),
         ),
       ),
@@ -69,15 +71,33 @@ class _MainShellState extends State<MainShell> {
   Future<void> _launchPlayer(
     MediaTitle title, {
     EpisodeItem? episode,
+    AudioTrackSource? audioTrack,
     Duration initialPosition = Duration.zero,
     Uri? offlineUri,
   }) async {
     setState(() => _miniPlayer = null);
+    final selectedTrack = audioTrack ?? title.effectiveAudioTracks.first;
+
+    if (offlineUri == null && selectedTrack.isYoutube) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => YoutubeTrailerPlayerScreen(
+            title: title,
+            videoId: selectedTrack.youtubeVideoId!,
+            isFullMovie: true,
+            audioLabel: selectedTrack.label,
+          ),
+        ),
+      );
+      return;
+    }
+
     final result = await Navigator.of(context).push<MiniPlayerResult>(
       MaterialPageRoute(
         builder: (_) => CustomVideoPlayerScreen(
           title: title,
           episode: episode,
+          initialAudioTrack: selectedTrack,
           initialPosition: initialPosition,
           offlineUri: offlineUri,
         ),

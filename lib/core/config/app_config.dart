@@ -9,8 +9,10 @@ class AppConfig {
   static const String tagline = 'EXPERIENCE THE THEATER';
 
   static const String tmdbApiKey = String.fromEnvironment('TMDB_API_KEY');
+  static const String tmdbReadToken = String.fromEnvironment('TMDB_READ_TOKEN');
   static const String tmdbBaseUrl = 'https://api.themoviedb.org/3';
   static const String tmdbImageBase = 'https://image.tmdb.org/t/p/w780';
+  static const String tmdbProfileBase = 'https://image.tmdb.org/t/p/w185';
 
   static const String supabaseUrl = String.fromEnvironment('SUPABASE_URL');
   static const String supabaseAnonKey = String.fromEnvironment(
@@ -22,7 +24,7 @@ class AppConfig {
   static const String archiveMetadataBase = 'https://archive.org/metadata';
   static const String tvMazeBaseUrl = 'https://api.tvmaze.com';
 
-  static bool get hasTmdb => tmdbApiKey.isNotEmpty;
+  static bool get hasTmdb => tmdbApiKey.isNotEmpty || tmdbReadToken.isNotEmpty;
   static bool get hasSupabase =>
       supabaseUrl.startsWith('https://') &&
       !supabaseUrl.contains('YOUR_PROJECT_REF') &&

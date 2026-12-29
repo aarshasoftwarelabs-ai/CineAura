@@ -14,6 +14,37 @@ enum MediaCategory {
 
 enum VideoSourceType { directMp4, directHls, officialStream }
 
+/// Represents a playable audio track (e.g. Hindi Dubbed, English, or Gujarati).
+class AudioTrackSource {
+  const AudioTrackSource({
+    required this.languageCode,
+    required this.label,
+    required this.streamUrl,
+    this.youtubeVideoId,
+    this.isDubbed = false,
+  });
+
+  final String languageCode;
+  final String label;
+  final String streamUrl;
+  final String? youtubeVideoId;
+  final bool isDubbed;
+
+  bool get isYoutube => youtubeVideoId != null && youtubeVideoId!.isNotEmpty;
+}
+
+class CastMember {
+  const CastMember({
+    required this.name,
+    required this.character,
+    required this.profileUrl,
+  });
+
+  final String name;
+  final String character;
+  final String profileUrl;
+}
+
 class VideoChapter {
   const VideoChapter({
     required this.title,
@@ -79,6 +110,10 @@ class MediaTitle {
     this.isDownloadable = true,
     this.fileSizeMb = 450,
     this.releaseCountdownLabel = '',
+    this.trailerYoutubeKey,
+    this.youtubeFullVideoId,
+    this.audioTracks = const [],
+    this.cast = const [],
     this.episodes = const [],
     this.chapters = const [],
   });
@@ -104,8 +139,75 @@ class MediaTitle {
   final bool isDownloadable;
   final int fileSizeMb;
   final String releaseCountdownLabel;
+  final String? trailerYoutubeKey;
+  final String? youtubeFullVideoId;
+  final List<AudioTrackSource> audioTracks;
+  final List<CastMember> cast;
   final List<EpisodeItem> episodes;
   final List<VideoChapter> chapters;
+
+  bool get hasDirectFullVideo => streamUrl.isNotEmpty;
+  bool get hasOfficialYoutubeFull =>
+      youtubeFullVideoId != null && youtubeFullVideoId!.isNotEmpty;
+
+  /// Returns audio options enforced by language rules:
+  /// - Gujarati movies strictly stay in Gujarati
+  /// - Hollywood movies offer Hindi Dubbed + English
+  /// - Bollywood movies offer Hindi
+  List<AudioTrackSource> get effectiveAudioTracks {
+    if (audioTracks.isNotEmpty) return audioTracks;
+    if (category == MediaCategory.gujarati) {
+      return [
+        AudioTrackSource(
+          languageCode: 'gu',
+          label: 'Gujarati',
+          streamUrl: streamUrl,
+          youtubeVideoId: youtubeFullVideoId,
+        ),
+      ];
+    }
+    if (category == MediaCategory.hollywood) {
+      return [
+        AudioTrackSource(
+          languageCode: 'hi',
+          label: 'Hindi Dubbed',
+          streamUrl: streamUrl,
+          youtubeVideoId: youtubeFullVideoId,
+          isDubbed: true,
+        ),
+        AudioTrackSource(
+          languageCode: 'en',
+          label: 'English',
+          streamUrl: streamUrl,
+          youtubeVideoId: youtubeFullVideoId,
+        ),
+      ];
+    }
+    if (category == MediaCategory.bollywood) {
+      return [
+        AudioTrackSource(
+          languageCode: 'hi',
+          label: 'Hindi',
+          streamUrl: streamUrl,
+          youtubeVideoId: youtubeFullVideoId,
+        ),
+      ];
+    }
+    return [
+      AudioTrackSource(
+        languageCode: 'hi',
+        label: 'Hindi',
+        streamUrl: streamUrl,
+        youtubeVideoId: youtubeFullVideoId,
+      ),
+      AudioTrackSource(
+        languageCode: 'en',
+        label: 'English',
+        streamUrl: streamUrl,
+        youtubeVideoId: youtubeFullVideoId,
+      ),
+    ];
+  }
 
   String get durationLabel {
     if (isSeries) {
