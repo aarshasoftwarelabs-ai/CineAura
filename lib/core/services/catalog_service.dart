@@ -23,6 +23,7 @@ class CatalogService {
   );
 
   Dio? _tmdbDio;
+  Future<Dio>? _tmdbDioFuture;
   String? _resolvedTmdbIp;
   List<MediaTitle>? _cachedCatalog;
   int tmdbLoadedCount = 0;
@@ -41,7 +42,9 @@ class CatalogService {
       ).timeout(const Duration(seconds: 2));
       final blocked = addrs.any(
         (a) =>
-            a.address == '49.44.79.236' ||
+            a.address.startsWith('49.44.') ||
+            a.address.startsWith('10.') ||
+            a.address.startsWith('192.168.') ||
             a.address.startsWith('127.') ||
             a.address == '0.0.0.0',
       );
@@ -78,39 +81,58 @@ class CatalogService {
     return null;
   }
 
-  Future<Dio> _getTmdbClient() async {
-    if (_tmdbDio != null) return _tmdbDio!;
-    final resolvedIp = await _resolveTmdbIpViaDoh();
-    final dio = Dio(
-      BaseOptions(
-        connectTimeout: const Duration(seconds: 8),
-        receiveTimeout: const Duration(seconds: 10),
-        headers: {
-          'accept': 'application/json',
-          if (AppConfig.tmdbReadToken.isNotEmpty)
-            'Authorization': 'Bearer ${AppConfig.tmdbReadToken}',
-        },
-      ),
-    );
-    if (resolvedIp != null) {
-      dio.httpClientAdapter = IOHttpClientAdapter(
-        createHttpClient: () {
-          final client = HttpClient();
-          client.connectionFactory = (uri, proxyHost, proxyPort) async {
-            final targetHost =
-                uri.host == 'api.themoviedb.org' ? resolvedIp : uri.host;
-            final task = await Socket.startConnect(targetHost, uri.port);
-            final secure = task.socket.then(
-              (sock) => SecureSocket.secure(sock, host: uri.host),
-            );
-            return ConnectionTask.fromSocket(secure, task.cancel);
-          };
-          return client;
-        },
+  Future<Dio> _getTmdbClient() {
+    if (_tmdbDio != null) return Future.value(_tmdbDio!);
+    return _tmdbDioFuture ??= _initTmdbClient();
+  }
+
+  Future<Dio> _initTmdbClient() async {
+    try {
+      final resolvedIp = await _resolveTmdbIpViaDoh();
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 10),
+          headers: {
+            'accept': 'application/json',
+            if (AppConfig.tmdbReadToken.isNotEmpty)
+              'Authorization': 'Bearer ${AppConfig.tmdbReadToken}',
+          },
+        ),
       );
+      if (resolvedIp != null) {
+        dio.httpClientAdapter = IOHttpClientAdapter(
+          createHttpClient: () {
+            final client = HttpClient();
+            client.connectionFactory = (uri, proxyHost, proxyPort) async {
+              if (uri.host != 'api.themoviedb.org') {
+                return Socket.startConnect(uri.host, uri.port);
+              }
+              try {
+                final task = await Socket.startConnect(resolvedIp, uri.port)
+                    .timeout(const Duration(seconds: 4));
+                final secure = task.socket.then(
+                  (sock) => SecureSocket.secure(sock, host: uri.host),
+                );
+                return ConnectionTask.fromSocket(secure, task.cancel);
+              } catch (_) {
+                // Fallback to OS DNS / IPv6 dual-stack on 5G+ mobile carriers
+                final task = await Socket.startConnect(uri.host, uri.port);
+                final secure = task.socket.then(
+                  (sock) => SecureSocket.secure(sock, host: uri.host),
+                );
+                return ConnectionTask.fromSocket(secure, task.cancel);
+              }
+            };
+            return client;
+          },
+        );
+      }
+      _tmdbDio = dio;
+      return dio;
+    } finally {
+      _tmdbDioFuture = null;
     }
-    _tmdbDio = dio;
-    return dio;
   }
 
   Future<List<MediaTitle>> loadCatalog({bool forceRefresh = false}) async {
@@ -118,6 +140,10 @@ class CatalogService {
       return _cachedCatalog!;
     }
 
+    if (forceRefresh) {
+      _tmdbDio = null;
+      _resolvedTmdbIp = null;
+    }
     tmdbLoadedCount = 0;
     supabaseLoadedCount = 0;
     gcoreLoadedCount = 0;
@@ -172,7 +198,7 @@ class CatalogService {
           ambient: const Color(0xFF06B6D4),
           isSeries: true,
         ),
-        // Coming Soon movies across Gujarati, Hindi, and English
+        // Coming Soon movies & web series across all 4 worlds
         _fetchTmdbDiscover(
           endpoint: 'discover/movie',
           category: MediaCategory.gujarati,
@@ -198,6 +224,26 @@ class CatalogService {
           minReleaseDate: tomorrowStr,
           sortBy: 'popularity.desc',
           ambient: const Color(0xFF8B5CF6),
+          isUpcoming: true,
+        ),
+        _fetchTmdbDiscover(
+          endpoint: 'discover/tv',
+          category: MediaCategory.webSeries,
+          langFilter: 'hi',
+          minReleaseDate: tomorrowStr,
+          sortBy: 'popularity.desc',
+          ambient: const Color(0xFF06B6D4),
+          isSeries: true,
+          isUpcoming: true,
+        ),
+        _fetchTmdbDiscover(
+          endpoint: 'discover/tv',
+          category: MediaCategory.webSeries,
+          langFilter: 'en',
+          minReleaseDate: tomorrowStr,
+          sortBy: 'popularity.desc',
+          ambient: const Color(0xFF06B6D4),
+          isSeries: true,
           isUpcoming: true,
         ),
       ],
@@ -231,10 +277,12 @@ class CatalogService {
         }
       }
     }
-    // Keep live working API data only; fall back to emergency offline entries
-    // solely when the device has no connectivity at all.
+    // Keep live working API data; only add emergency fallback entries when
+    // offline OR when live Coming Soon feeds failed on mobile carrier networks.
     if (combined.isEmpty) {
       combined.addAll(_curatedCatalog);
+    } else if (!combined.any((m) => m.isComingSoon)) {
+      combined.addAll(_curatedCatalog.where((m) => m.isComingSoon));
     }
 
     if (AppConfig.hasTmdb) {
@@ -1340,7 +1388,7 @@ class CatalogService {
           'A gripping Gujarati mystery drama releasing simultaneously in theaters and on CineAura. Tear your digital premiere ticket to unlock full playback!',
       category: MediaCategory.gujarati,
       languageLabel: 'Gujarati',
-      releaseYear: 2026,
+      releaseYear: 2027,
       rating: 9.0,
       runtimeMinutes: 134,
       posterUrl:
@@ -1349,20 +1397,21 @@ class CatalogService {
           'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=1200',
       ambientColor: const Color(0xFFF59E0B),
       genres: const ['Gujarati', 'Mystery', 'Premiere'],
-      streamUrl: _sampleStreams[1],
+      streamUrl: '',
+      hasFullMovieVideo: false,
       isUpcoming: true,
-      releaseCountdownLabel: 'Releasing Today • 8:00 PM',
+      releaseCountdownLabel: 'Upcoming Premiere',
       fileSizeMb: 690,
     ),
     MediaTitle(
       id: 'sitaare_bollywood',
-      title: 'CHAKRAVYUH 2026',
+      title: 'CHAKRAVYUH 2027',
       tagline: 'Upcoming Bollywood Heist Thriller',
       overview:
           'Two rival detectives join forces across Jaipur and Mumbai to stop a digital heist synchronized to the stock bell.',
       category: MediaCategory.bollywood,
       languageLabel: 'Hindi',
-      releaseYear: 2026,
+      releaseYear: 2027,
       rating: 8.5,
       runtimeMinutes: 138,
       posterUrl:
@@ -1371,10 +1420,58 @@ class CatalogService {
           'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=1200',
       ambientColor: const Color(0xFFEC4899),
       genres: const ['Bollywood', 'Action', 'Thriller'],
-      streamUrl: _sampleStreams[0],
+      streamUrl: '',
+      hasFullMovieVideo: false,
       isUpcoming: true,
-      releaseCountdownLabel: 'Releasing Friday • 9:00 PM',
+      releaseCountdownLabel: 'Upcoming Premiere',
       fileSizeMb: 710,
+    ),
+    MediaTitle(
+      id: 'neon_horizon_upcoming',
+      title: 'ECLIPSE HORIZON',
+      tagline: 'Upcoming Hollywood Sci-Fi Event',
+      overview:
+          'A lone navigator enters a collapsing star system to recover Earth’s final encrypted archive.',
+      category: MediaCategory.hollywood,
+      languageLabel: 'Hindi Dubbed • English',
+      releaseYear: 2027,
+      rating: 8.8,
+      runtimeMinutes: 144,
+      posterUrl:
+          'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=800',
+      backdropUrl:
+          'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1200',
+      ambientColor: const Color(0xFF8B5CF6),
+      genres: const ['Hollywood', 'Sci-Fi'],
+      streamUrl: '',
+      hasFullMovieVideo: false,
+      isUpcoming: true,
+      releaseCountdownLabel: 'Upcoming Premiere',
+      fileSizeMb: 850,
+    ),
+    MediaTitle(
+      id: 'dark_orbit_series_upcoming',
+      title: 'SHADOW ORBIT S2',
+      tagline: 'Upcoming Web Series Season 2',
+      overview:
+          'Season 2 returns with an encrypted deep-space signal threatening every orbital colony.',
+      category: MediaCategory.webSeries,
+      languageLabel: 'Hindi • English',
+      releaseYear: 2027,
+      rating: 8.7,
+      runtimeMinutes: 48,
+      posterUrl:
+          'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800',
+      backdropUrl:
+          'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1200',
+      ambientColor: const Color(0xFF06B6D4),
+      genres: const ['Web Series', 'Sci-Fi'],
+      streamUrl: '',
+      hasFullMovieVideo: false,
+      isSeries: true,
+      isUpcoming: true,
+      releaseCountdownLabel: 'Season 2 Upcoming',
+      fileSizeMb: 420,
     ),
   ];
 }

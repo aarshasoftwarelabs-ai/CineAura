@@ -20,6 +20,7 @@ class HomeScreen extends StatefulWidget {
     required this.onOpenDetail,
     required this.onPlayTitle,
     required this.onOpenNotifications,
+    this.onRefresh,
   });
 
   final List<MediaTitle> catalog;
@@ -27,6 +28,7 @@ class HomeScreen extends StatefulWidget {
   final ValueChanged<MediaTitle> onOpenDetail;
   final void Function(MediaTitle title, {EpisodeItem? episode}) onPlayTitle;
   final VoidCallback onOpenNotifications;
+  final Future<void> Function()? onRefresh;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -117,9 +119,15 @@ class _HomeScreenState extends State<HomeScreen> {
       fit: StackFit.expand,
       children: [
         AmbientGlowBackground(ambientColor: ambient),
-        CustomScrollView(
-          controller: _scrollCtrl,
-          physics: const BouncingScrollPhysics(),
+        RefreshIndicator(
+          color: CineAuraTheme.goldHighlight,
+          backgroundColor: CineAuraTheme.smokedCharcoal,
+          onRefresh: widget.onRefresh ?? () async {},
+          child: CustomScrollView(
+            controller: _scrollCtrl,
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
           slivers: [
             SliverToBoxAdapter(
               child: SizedBox(height: MediaQuery.paddingOf(context).top + 114),
@@ -244,6 +252,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ],
+        ),
         ),
 
         // Sticky Frosted Glass Header + Category Pills (JioHotstar Scroll Morph)
@@ -684,6 +693,9 @@ class _HomeScreenState extends State<HomeScreen> {
               onTap: () {
                 HapticFeedback.selectionClick();
                 setState(() => _releaseFilter = filter);
+                if (_heroPageCtrl.hasClients) {
+                  _heroPageCtrl.jumpToPage(0);
+                }
               },
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 220),

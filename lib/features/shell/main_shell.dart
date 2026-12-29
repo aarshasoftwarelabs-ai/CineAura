@@ -42,8 +42,10 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
-  Future<void> _loadCatalog() async {
-    final items = await CatalogService.instance.loadCatalog();
+  Future<void> _loadCatalog({bool forceRefresh = false}) async {
+    final items = await CatalogService.instance.loadCatalog(
+      forceRefresh: forceRefresh,
+    );
     if (!mounted) return;
     setState(() {
       _catalog = items;
@@ -153,6 +155,7 @@ class _MainShellState extends State<MainShell> {
                 onPlayTitle: (t, {episode}) =>
                     _launchPlayer(t, episode: episode),
                 onOpenNotifications: () => setState(() => _tabIndex = 1),
+                onRefresh: () => _loadCatalog(forceRefresh: true),
               ),
               ExploreScreen(
                 catalog: _catalog,
