@@ -188,7 +188,10 @@ class _DetailScreenState extends State<DetailScreen> {
                               ..rotateY(_tilt.dx * 0.16)
                               ..rotateX(-_tilt.dy * 0.16),
                             child: PosterImage(
-                              url: widget.title.backdropUrl,
+                              url: widget.title.posterUrl.isNotEmpty
+                                  ? widget.title.posterUrl
+                                  : widget.title.backdropUrl,
+                              alignment: Alignment.topCenter,
                               memCacheWidth: 900,
                             ),
                           ),

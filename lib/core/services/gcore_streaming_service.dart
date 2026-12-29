@@ -32,8 +32,9 @@ class GcoreVideoItem {
       : (hlsCmafUrl.isNotEmpty ? hlsCmafUrl : dashUrl);
 
   factory GcoreVideoItem.fromJson(Map<String, dynamic> json) {
-    final rawPoster =
-        (json['poster'] as String?) ?? (json['screenshot'] as String?) ?? '';
+    // Do not fall back to raw video frame screenshots (`json['screenshot']`)
+    // so the catalog always hydrates the official TMDB movie poster instead.
+    final rawPoster = (json['poster'] as String?) ?? '';
     return GcoreVideoItem(
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: (json['name'] as String?)?.trim() ?? 'Untitled Video',

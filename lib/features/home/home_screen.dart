@@ -757,7 +757,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             fit: StackFit.expand,
                             children: [
                               PosterImage(
-                                url: title.backdropUrl,
+                                url: title.posterUrl.isNotEmpty
+                                    ? title.posterUrl
+                                    : title.backdropUrl,
+                                alignment: Alignment.topCenter,
                                 memCacheWidth: 420,
                               ),
                               const DecoratedBox(

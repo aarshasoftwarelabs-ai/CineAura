@@ -220,7 +220,9 @@ class CatalogService {
             (existing) =>
                 existing.id == item.id ||
                 (item.tmdbId != null && existing.tmdbId == item.tmdbId) ||
-                (item.streamUrl.isNotEmpty &&
+                (item.id.startsWith('gcore_') &&
+                    existing.id.startsWith('sb_') &&
+                    item.streamUrl.isNotEmpty &&
                     existing.streamUrl == item.streamUrl),
           );
           if (!duplicate) {
@@ -237,6 +239,18 @@ class CatalogService {
 
     if (AppConfig.hasTmdb) {
       await _hydrateMissingTmdbArtwork(combined);
+      // Remove any generic TMDB discovery card that now duplicates a hydrated
+      // Supabase or Gcore upload matching the same tmdbId.
+      final uploadedTmdbIds = combined
+          .where((m) => !m.id.startsWith('tmdb_') && m.tmdbId != null)
+          .map((m) => m.tmdbId!)
+          .toSet();
+      combined.removeWhere(
+        (m) =>
+            m.id.startsWith('tmdb_') &&
+            m.tmdbId != null &&
+            uploadedTmdbIds.contains(m.tmdbId),
+      );
     }
     if (AppConfig.hasSupabase) {
       await _attachUploadRequestCounts(combined);
@@ -594,8 +608,8 @@ class CatalogService {
           .from('titles')
           .select('*, video_sources(*)')
           .inFilter('status', ['released', 'upcoming'])
-          .order('release_at', ascending: false)
-          .limit(20);
+          .order('created_at', ascending: false)
+          .limit(60);
       final list = (rows as List<dynamic>).map((raw) {
         final r = raw as Map<String, dynamic>;
         final catStr = (r['category'] as String?) ?? 'hollywood';
@@ -835,9 +849,7 @@ class CatalogService {
       final mapped = ready.map((v) {
         final mins =
             v.durationSeconds > 0 ? (v.durationSeconds / 60).round() : 120;
-        final poster = v.posterUrl.isNotEmpty
-            ? v.posterUrl
-            : _curatedCatalog.first.posterUrl;
+        final poster = v.posterUrl.isNotEmpty ? v.posterUrl : '';
         return MediaTitle(
           id: 'gcore_${v.id}',
           title: cleanSearchTitle(v.name).toUpperCase(),
@@ -879,7 +891,7 @@ class CatalogService {
     s = s.replaceAll(RegExp(r'[._]+'), ' ');
     s = s.replaceAll(
       RegExp(
-        r'\s+\b(2160p|1080p|720p|480p|360p|4k|uhd|hdr|web-?dl|webrip|hdrip|bluray|brrip|bdrip|dvdrip|hdts|hdtc|camrip|pre-?dvd|hindi(?:[\s-]*(?:dubbed|dub|multi))?|multi[\s-]*audio|dual[\s-]*audio|ddp\d|aac\d|esub|msub|x264|x265|hevc|hdhub4u)\b.*$',
+        r'\s+\b(2160p|1080p|720p|480p|360p|4k|uhd|hdr|web-?dl|webrip|hdrip|bluray|brrip|bdrip|dvdrip|hdts|hdtc|camrip|hdcam|pre-?dvd|jhs|ds4k|amzn|nf|hs|jc|zee5|sonyliv|voot|mx|hindi(?:[\s-]*(?:dubbed|dub|multi))?|multi(?:[\s-]*audio)?|dual[\s-]*audio|ddp\d*|aac\d*|esub|msub|x264|x265|hevc|hdhub4u)\b.*$',
         caseSensitive: false,
       ),
       '',

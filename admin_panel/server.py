@@ -117,7 +117,7 @@ def clean_title_for_tmdb(raw):
     s = re.sub(r"\.(mkv|mp4|mov|avi|webm|m3u8|ts)$", "", s, flags=re.IGNORECASE)
     s = re.sub(r"[._]+", " ", s)
     s = re.sub(
-        r"\s+\b(2160p|1080p|720p|480p|360p|4k|uhd|hdr|web-?dl|webrip|hdrip|bluray|brrip|bdrip|dvdrip|hdts|hdtc|camrip|pre-?dvd|hindi(?:[\s-]*(?:dubbed|dub|multi))?|multi[\s-]*audio|dual[\s-]*audio|ddp\d|aac\d|esub|msub|x264|x265|hevc|hdhub4u)\b.*$",
+        r"\s+\b(2160p|1080p|720p|480p|360p|4k|uhd|hdr|web-?dl|webrip|hdrip|bluray|brrip|bdrip|dvdrip|hdts|hdtc|camrip|hdcam|pre-?dvd|jhs|ds4k|amzn|nf|hs|jc|zee5|sonyliv|voot|mx|hindi(?:[\s-]*(?:dubbed|dub|multi))?|multi(?:[\s-]*audio)?|dual[\s-]*audio|ddp\d*|aac\d*|esub|msub|x264|x265|hevc|hdhub4u)\b.*$",
         "",
         s,
         flags=re.IGNORECASE,
@@ -169,7 +169,7 @@ def autofill_tmdb_metadata(body, env):
                 body = dict(body)
                 body["tmdb_id"] = tmdb_id
                 tmdb_title = (d.get("title") or d.get("name") or "").strip()
-                if tmdb_title and (not title or re.search(r"\.(mkv|mp4|mov|avi)|_", title, re.IGNORECASE)):
+                if tmdb_title and (not title or re.search(r"\.(mkv|mp4|mov|avi)|_|(jhs|hdhub4u|hindi|ddp\d|esub|1080p|2160p|720p|web-?dl)", title, re.IGNORECASE)):
                     body["title"] = tmdb_title
                 if not poster and p_path:
                     body["poster_url"] = f"https://image.tmdb.org/t/p/w780{p_path}"

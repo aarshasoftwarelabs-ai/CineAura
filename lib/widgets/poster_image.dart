@@ -9,6 +9,7 @@ class PosterImage extends StatelessWidget {
     super.key,
     required this.url,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.memCacheWidth = 500,
     this.width,
     this.height,
@@ -16,6 +17,7 @@ class PosterImage extends StatelessWidget {
 
   final String url;
   final BoxFit fit;
+  final Alignment alignment;
   final int memCacheWidth;
   final double? width;
   final double? height;
@@ -30,6 +32,7 @@ class PosterImage extends StatelessWidget {
       width: width,
       height: height,
       fit: fit,
+      alignment: alignment,
       memCacheWidth: memCacheWidth,
       placeholder: (_, _) => _fallback(),
       errorWidget: (_, _, _) => _fallback(),

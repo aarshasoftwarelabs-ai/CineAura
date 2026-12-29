@@ -364,5 +364,12 @@ void main() {
     final numericTitle = CatalogService.splitTitleAndYear('1917');
     expect(numericTitle.query, equals('1917'));
     expect(numericTitle.year, isNull);
+
+    const noResScene =
+        'Melcow Pondicherry 2026 JHS Hindi-Multi DDP5 1 ESub -HDHub4u Ag';
+    expect(
+      CatalogService.cleanSearchTitle(noResScene),
+      equals('Melcow Pondicherry 2026'),
+    );
   });
 }
