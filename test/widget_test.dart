@@ -126,7 +126,7 @@ void main() {
       // Verify tab navigation across Explore, Search, and Vault
       await tester.tap(find.text('Explore'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Explore & Release Calendar'), findsOneWidget);
+      expect(find.text('Release Calendar'), findsOneWidget);
 
       await tester.tap(find.text('Vault'));
       await tester.pump(const Duration(milliseconds: 300));

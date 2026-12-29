@@ -1,6 +1,6 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../core/config/app_config.dart';
 import '../../core/services/catalog_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
@@ -8,9 +8,9 @@ import '../../models/media_title.dart';
 import '../../widgets/poster_image.dart';
 import '../player/youtube_trailer_player_screen.dart';
 
-/// Explore & Release Calendar tab featuring a chronological Coming Soon timeline
-/// grouped by release month ("This Week", "FEB 2027", ...), live trailer previews,
-/// "Notify Me" release alerts, and released titles below.
+/// Explore & Release Calendar tab featuring a 3D Desk Flip-Calendar stack
+/// bound with metallic gold/violet top rings, sorted nearest-release-date-first,
+/// live trailer previews, Notify Me alerts, and released titles below.
 class ExploreScreen extends StatefulWidget {
   const ExploreScreen({
     super.key,
@@ -27,8 +27,56 @@ class ExploreScreen extends StatefulWidget {
   State<ExploreScreen> createState() => _ExploreScreenState();
 }
 
-class _ExploreScreenState extends State<ExploreScreen> {
+class _ExploreScreenState extends State<ExploreScreen>
+    with SingleTickerProviderStateMixin {
   String? _loadingTrailerId;
+  int _activeIndex = 0;
+  int _outgoingIndex = 0;
+  bool _flippingForward = true;
+  late final AnimationController _flipCtrl;
+
+  static const _months = [
+    'JAN',
+    'FEB',
+    'MAR',
+    'APR',
+    'MAY',
+    'JUN',
+    'JUL',
+    'AUG',
+    'SEP',
+    'OCT',
+    'NOV',
+    'DEC',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _flipCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 460),
+    );
+  }
+
+  @override
+  void dispose() {
+    _flipCtrl.dispose();
+    super.dispose();
+  }
+
+  void _flipTo(int nextIndex, int total) {
+    if (total <= 1 || _flipCtrl.isAnimating) return;
+    final clamped = nextIndex.clamp(0, total - 1);
+    if (clamped == _activeIndex) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _outgoingIndex = _activeIndex;
+      _flippingForward = clamped > _activeIndex;
+      _activeIndex = clamped;
+    });
+    _flipCtrl.forward(from: 0);
+  }
 
   Future<void> _handleTrailerTap(MediaTitle title) async {
     if (_loadingTrailerId != null) return;
@@ -55,13 +103,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
     );
   }
 
-  Map<String, List<MediaTitle>> _groupByMonthBucket(List<MediaTitle> items) {
-    final map = <String, List<MediaTitle>>{};
-    for (final item in items) {
-      final key = item.releaseMonthBucket;
-      map.putIfAbsent(key, () => []).add(item);
-    }
-    return map;
+  ({String month, String day, String year, String badge}) _dateParts(
+    MediaTitle title,
+  ) {
+    final rel = title.releaseDate;
+    final month = rel != null ? _months[rel.month - 1] : 'TBA';
+    final day = rel != null ? '${rel.day}'.padLeft(2, '0') : '--';
+    final year = rel != null ? '${rel.year}' : '${title.releaseYear}';
+    final badge = title.daysUntilRelease <= 1
+        ? title.smartReleaseBadge
+        : '${title.daysUntilRelease}d';
+    return (month: month, day: day, year: year, badge: badge);
   }
 
   @override
@@ -69,11 +121,12 @@ class _ExploreScreenState extends State<ExploreScreen> {
     final comingSoon = widget.catalog.where((m) => m.isComingSoon).toList()
       ..sort((a, b) => a.daysUntilRelease.compareTo(b.daysUntilRelease));
     final released = widget.catalog.where((m) => m.isReleasedNow).toList();
-    final groupedUpcoming = _groupByMonthBucket(comingSoon);
     final prefs = PreferencesService.instance;
+    final safeIdx =
+        comingSoon.isEmpty ? 0 : _activeIndex.clamp(0, comingSoon.length - 1);
 
     return AnimatedBuilder(
-      animation: prefs,
+      animation: Listenable.merge([prefs, _flipCtrl]),
       builder: (context, _) {
         return ListView(
           padding: EdgeInsets.fromLTRB(
@@ -83,54 +136,16 @@ class _ExploreScreenState extends State<ExploreScreen> {
             120,
           ),
           children: [
-            const Text(
-              'Explore & Release Calendar',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w900,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Auto-sorted upcoming releases with exact dates, trailers & alerts.',
-              style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF)),
-            ),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _statusChip('Internet Archive MP4', active: true),
-                _statusChip('TVMaze Series API', active: true),
-                _statusChip(
-                  CatalogService.instance.tmdbLoadedCount > 0
-                      ? 'TMDB (${CatalogService.instance.tmdbLoadedCount} Live)'
-                      : (AppConfig.hasTmdb
-                          ? 'TMDB (Check DNS/Network)'
-                          : 'TMDB Sync'),
-                  active: CatalogService.instance.tmdbLoadedCount > 0,
-                ),
-                _statusChip('Supabase Live', active: AppConfig.hasSupabase),
-                _statusChip(
-                  CatalogService.instance.gcoreLoadedCount > 0
-                      ? 'Gcore VOD (${CatalogService.instance.gcoreLoadedCount})'
-                      : 'Gcore VOD',
-                  active: AppConfig.hasGcore,
-                ),
-              ],
-            ),
-            const SizedBox(height: 22),
             Row(
               children: [
                 const Flexible(
                   child: Text(
-                    'Coming Soon • Mark Your Calendar',
+                    'Release Calendar',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w900,
                       color: Colors.white,
                     ),
                   ),
@@ -138,28 +153,34 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
+                    horizontal: 10,
+                    vertical: 4,
                   ),
                   decoration: BoxDecoration(
                     color: CineAuraTheme.accentAmber.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(99),
                     border: Border.all(
-                      color: CineAuraTheme.accentAmber.withValues(alpha: 0.5),
+                      color: CineAuraTheme.accentAmber.withValues(alpha: 0.55),
                     ),
                   ),
                   child: Text(
                     '${comingSoon.length} Upcoming',
                     style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
                       color: CineAuraTheme.goldHighlight,
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 5),
+            const Text(
+              'Nearest release moves to the front • Flip pages like a calendar.',
+              style: TextStyle(fontSize: 12.5, color: Color(0xFF9CA3AF)),
+            ),
+            const SizedBox(height: 18),
+
             if (comingSoon.isEmpty)
               Container(
                 padding: const EdgeInsets.all(18),
@@ -171,56 +192,24 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   ),
                 ),
                 child: const Text(
-                  'No upcoming releases found right now. Pull down on Home to refresh TMDB & Supabase feeds.',
+                  'No upcoming releases found right now. Pull down on Home to refresh.',
                   style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF)),
                 ),
               )
-            else
-              ...groupedUpcoming.entries.expand((entry) {
-                final bucket = entry.key;
-                final items = entry.value;
-                return [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6, bottom: 10),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: CineAuraTheme.goldHighlight,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          bucket.toUpperCase(),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.1,
-                            color: CineAuraTheme.goldHighlight,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  ...items.map((title) {
-                    final alerted = prefs.hasReleaseAlert(title.id);
-                    final isLoadingThis = _loadingTrailerId == title.id;
-                    return _buildTimelineItem(
-                      title: title,
-                      alerted: alerted,
-                      loadingTrailer: isLoadingThis,
-                      onToggleAlert: () {
-                        HapticFeedback.selectionClick();
-                        prefs.toggleReleaseAlert(title.id);
-                      },
-                    );
-                  }),
-                ];
-              }),
-            const SizedBox(height: 16),
+            else ...[
+              _buildDeskFlipCalendarStack(
+                comingSoon: comingSoon,
+                safeIdx: safeIdx,
+                prefs: prefs,
+              ),
+              const SizedBox(height: 14),
+              _buildFlipControlsBar(
+                safeIdx: safeIdx,
+                total: comingSoon.length,
+              ),
+            ],
+
+            const SizedBox(height: 24),
             Row(
               children: [
                 const Flexible(
@@ -254,7 +243,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 leading: ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: PosterImage(
-                    url: m.posterUrl,
+                    url: m.posterUrl.isNotEmpty ? m.posterUrl : m.backdropUrl,
+                    alignment: Alignment.topCenter,
                     width: 54,
                     height: 76,
                     memCacheWidth: 200,
@@ -291,351 +281,572 @@ class _ExploreScreenState extends State<ExploreScreen> {
     );
   }
 
-  Widget _buildTimelineItem({
-    required MediaTitle title,
-    required bool alerted,
-    required bool loadingTrailer,
-    required VoidCallback onToggleAlert,
+  Widget _buildDeskFlipCalendarStack({
+    required List<MediaTitle> comingSoon,
+    required int safeIdx,
+    required PreferencesService prefs,
   }) {
-    final rel = title.releaseDate;
-    final monthStr = rel != null
-        ? const [
-            'JAN',
-            'FEB',
-            'MAR',
-            'APR',
-            'MAY',
-            'JUN',
-            'JUL',
-            'AUG',
-            'SEP',
-            'OCT',
-            'NOV',
-            'DEC',
-          ][rel.month - 1]
-        : 'TBA';
-    final dayStr = rel != null ? '${rel.day}'.padLeft(2, '0') : '--';
-    final yearStr = rel != null ? '${rel.year}' : '${title.releaseYear}';
+    final activeTitle = comingSoon[safeIdx];
+    final next1 =
+        safeIdx + 1 < comingSoon.length ? comingSoon[safeIdx + 1] : null;
+    final next2 =
+        safeIdx + 2 < comingSoon.length ? comingSoon[safeIdx + 2] : null;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final animT = _flipCtrl.isAnimating
+        ? Curves.easeInOutCubic.transform(_flipCtrl.value)
+        : 1.0;
+
+    return GestureDetector(
+      onHorizontalDragEnd: (details) {
+        final v = details.primaryVelocity ?? 0;
+        if (v < -250 && safeIdx + 1 < comingSoon.length) {
+          _flipTo(safeIdx + 1, comingSoon.length);
+        } else if (v > 250 && safeIdx > 0) {
+          _flipTo(safeIdx - 1, comingSoon.length);
+        }
+      },
+      child: Column(
         children: [
-          // Left Date Column
-          SizedBox(
-            width: 52,
-            child: Column(
-              children: [
-                Text(
-                  monthStr,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF9CA3AF),
-                  ),
-                ),
-                Text(
-                  dayStr,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                    height: 1.05,
-                  ),
-                ),
-                Text(
-                  yearStr,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: Color(0xFF9CA3AF),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
+          // Top Metallic Gold & Violet Desk-Calendar Binder Rings
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 22),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: List.generate(10, (i) {
+                final color = i < 5
+                    ? CineAuraTheme.goldHighlight
+                    : CineAuraTheme.primaryViolet;
+                return Container(
+                  width: 9,
+                  height: 22,
                   decoration: BoxDecoration(
-                    color: CineAuraTheme.accentAmber.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(99),
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        color.withValues(alpha: 0.95),
+                        color.withValues(alpha: 0.35),
+                        color.withValues(alpha: 0.85),
+                      ],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: color.withValues(alpha: 0.35),
+                        blurRadius: 6,
+                      ),
+                    ],
                   ),
-                  child: Text(
-                    title.daysUntilRelease <= 1
-                        ? title.smartReleaseBadge
-                        : '${title.daysUntilRelease}d',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w800,
-                      color: CineAuraTheme.goldHighlight,
+                );
+              }),
+            ),
+          ),
+
+          // Active 3D Calendar Sheet + Flipping Page Animation
+          Transform.translate(
+            offset: const Offset(0, -8),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                // Underlying current front page
+                _buildFrontCalendarSheet(
+                  title: activeTitle,
+                  prefs: prefs,
+                ),
+
+                // Outgoing page flipping upward around the top binder rings!
+                if (_flipCtrl.isAnimating &&
+                    _outgoingIndex < comingSoon.length)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Opacity(
+                        opacity: (1.0 - animT).clamp(0.0, 1.0),
+                        child: Transform(
+                          alignment: Alignment.topCenter,
+                          transform: Matrix4.identity()
+                            ..setEntry(3, 2, 0.0016)
+                            ..rotateX(
+                              (_flippingForward ? -1 : 1) *
+                                  animT *
+                                  (math.pi * 0.55),
+                            ),
+                          child: _buildFrontCalendarSheet(
+                            title: comingSoon[_outgoingIndex],
+                            prefs: prefs,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
-          const SizedBox(width: 10),
-          // Right Timeline Card
-          Expanded(
-            child: GestureDetector(
-              onTap: () => widget.onOpenDetail(title),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: CineAuraTheme.smokedCharcoal,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: title.ambientColor.withValues(alpha: 0.35),
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      height: 142,
-                      width: double.infinity,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          PosterImage(
-                            url: title.posterUrl.isNotEmpty
-                                ? title.posterUrl
-                                : title.backdropUrl,
-                            alignment: Alignment.topCenter,
-                            memCacheWidth: 700,
-                          ),
-                          const DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.transparent,
-                                  Color(0xDD12141D),
-                                ],
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            top: 10,
-                            left: 10,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.72),
-                                borderRadius: BorderRadius.circular(99),
-                                border: Border.all(
-                                  color: CineAuraTheme.accentAmber.withValues(
-                                    alpha: 0.65,
-                                  ),
-                                ),
-                              ),
-                              child: Text(
-                                'COMING • ${title.smartReleaseBadge}',
-                                style: const TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: CineAuraTheme.goldHighlight,
-                                ),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            top: 10,
-                            right: 10,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.65),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                title.category.label,
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.all(13),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${title.languageLabel} • Releases ${title.formattedReleaseDate}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: CineAuraTheme.goldHighlight,
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            title.overview,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFFB8BECB),
-                            ),
-                          ),
-                          const SizedBox(height: 11),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: GestureDetector(
-                                  onTap: () => _handleTrailerTap(title),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 10,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      gradient:
-                                          CineAuraTheme.primaryCtaGradient,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: loadingTrailer
-                                        ? const SizedBox(
-                                            width: 15,
-                                            height: 15,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: Colors.black,
-                                            ),
-                                          )
-                                        : const Text(
-                                            '▶ Watch Trailer',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w900,
-                                              color: Colors.black,
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              GestureDetector(
-                                onTap: onToggleAlert,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 10,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: alerted
-                                        ? CineAuraTheme.accentAmber.withValues(
-                                            alpha: 0.22,
-                                          )
-                                        : Colors.white.withValues(alpha: 0.08),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: alerted
-                                          ? CineAuraTheme.accentAmber
-                                          : Colors.white.withValues(
-                                              alpha: 0.16,
-                                            ),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        alerted
-                                            ? Icons.notifications_active_rounded
-                                            : Icons.notifications_none_rounded,
-                                        size: 16,
-                                        color: alerted
-                                            ? CineAuraTheme.goldHighlight
-                                            : Colors.white,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        alerted ? 'Alert Set' : 'Notify Me',
-                                        style: const TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+
+          // Stacked Upcoming Calendar Sheets Peeking Underneath
+          if (next1 != null)
+            _buildPeekSheet(
+              title: next1,
+              horizontalInset: 10,
+              topOverlap: -8,
+              onTap: () => _flipTo(safeIdx + 1, comingSoon.length),
             ),
-          ),
+          if (next2 != null)
+            _buildPeekSheet(
+              title: next2,
+              horizontalInset: 20,
+              topOverlap: 0,
+              onTap: () => _flipTo(safeIdx + 2, comingSoon.length),
+            ),
         ],
       ),
     );
   }
 
-  Widget _statusChip(String label, {required bool active}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: active
-            ? CineAuraTheme.successGreen.withValues(alpha: 0.14)
-            : Colors.white.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(99),
-        border: Border.all(
-          color: active
-              ? CineAuraTheme.successGreen.withValues(alpha: 0.5)
-              : Colors.white.withValues(alpha: 0.14),
+  Widget _buildPeekSheet({
+    required MediaTitle title,
+    required double horizontalInset,
+    required double topOverlap,
+    required VoidCallback onTap,
+  }) {
+    final dp = _dateParts(title);
+    return Transform.translate(
+      offset: Offset(0, topOverlap),
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          margin: EdgeInsets.symmetric(horizontal: horizontalInset),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: const Color(0xFF161824),
+            borderRadius: const BorderRadius.vertical(
+              bottom: Radius.circular(14),
+            ),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.12),
+            ),
+          ),
+          child: Row(
+            children: [
+              Text(
+                '${dp.month} ${dp.day}',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFFD1D5DB),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: CineAuraTheme.accentAmber.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  dp.badge,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: CineAuraTheme.goldHighlight,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF9CA3AF),
+                  ),
+                ),
+              ),
+              const Icon(
+                Icons.keyboard_arrow_up_rounded,
+                size: 16,
+                color: Color(0xFF9CA3AF),
+              ),
+            ],
+          ),
         ),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            active ? Icons.check_circle_rounded : Icons.settings_outlined,
-            size: 13,
-            color: active ? CineAuraTheme.successGreen : Colors.white54,
+    );
+  }
+
+  Widget _buildFrontCalendarSheet({
+    required MediaTitle title,
+    required PreferencesService prefs,
+  }) {
+    final alerted = prefs.hasReleaseAlert(title.id);
+    final loadingTrailer = _loadingTrailerId == title.id;
+    final dp = _dateParts(title);
+
+    return GestureDetector(
+      onTap: () => widget.onOpenDetail(title),
+      child: Container(
+        decoration: BoxDecoration(
+          color: CineAuraTheme.smokedCharcoal,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: title.ambientColor.withValues(alpha: 0.45),
           ),
-          const SizedBox(width: 5),
-          Text(
-            active ? '$label: Live' : '$label: Ready (Add Key)',
-            style: const TextStyle(fontSize: 11, color: Colors.white),
-          ),
-        ],
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.55),
+              blurRadius: 22,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Poster Header + Inset Date Block
+            SizedBox(
+              height: 175,
+              width: double.infinity,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  PosterImage(
+                    url: title.posterUrl.isNotEmpty
+                        ? title.posterUrl
+                        : title.backdropUrl,
+                    alignment: Alignment.topCenter,
+                    memCacheWidth: 700,
+                  ),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0x33000000),
+                          Colors.transparent,
+                          Color(0xEE12141D),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 12,
+                    bottom: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: CineAuraTheme.obsidian.withValues(alpha: 0.88),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: CineAuraTheme.goldHighlight
+                              .withValues(alpha: 0.5),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${dp.month} ${dp.day}',
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                              height: 1.0,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${dp.year} • ${dp.badge}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: CineAuraTheme.goldHighlight,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 14,
+                    right: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.16),
+                        ),
+                      ),
+                      child: Text(
+                        title.category.label,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: CineAuraTheme.primaryViolet
+                              .withValues(alpha: 0.24),
+                          borderRadius: BorderRadius.circular(99),
+                          border: Border.all(
+                            color: CineAuraTheme.goldHighlight
+                                .withValues(alpha: 0.6),
+                          ),
+                        ),
+                        child: Text(
+                          'COMING • ${title.smartReleaseBadge}',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: CineAuraTheme.goldHighlight,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    title.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '${title.languageLabel} • Releases ${title.formattedReleaseDate}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: CineAuraTheme.goldHighlight,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    title.overview,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: Color(0xFFB8BECB),
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => _handleTrailerTap(title),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            decoration: BoxDecoration(
+                              gradient: CineAuraTheme.primaryCtaGradient,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            alignment: Alignment.center,
+                            child: loadingTrailer
+                                ? const SizedBox(
+                                    width: 15,
+                                    height: 15,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.black,
+                                    ),
+                                  )
+                                : const Text(
+                                    '▶ Watch Trailer',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.black,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          prefs.toggleReleaseAlert(title.id);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
+                          decoration: BoxDecoration(
+                            color: alerted
+                                ? CineAuraTheme.accentAmber
+                                    .withValues(alpha: 0.22)
+                                : Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: alerted
+                                  ? CineAuraTheme.accentAmber
+                                  : Colors.white.withValues(alpha: 0.16),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                alerted
+                                    ? Icons.notifications_active_rounded
+                                    : Icons.notifications_none_rounded,
+                                size: 16,
+                                color: alerted
+                                    ? CineAuraTheme.goldHighlight
+                                    : Colors.white,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                alerted ? 'Alert Set' : 'Notify Me',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _buildFlipControlsBar({
+    required int safeIdx,
+    required int total,
+  }) {
+    final canPrev = safeIdx > 0;
+    final canNext = safeIdx + 1 < total;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        GestureDetector(
+          onTap: canPrev ? () => _flipTo(safeIdx - 1, total) : null,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: canPrev ? 0.09 : 0.03),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: canPrev ? 0.2 : 0.06),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 16,
+                  color: canPrev ? Colors.white : Colors.white30,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Prev Page',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: canPrev ? Colors.white : Colors.white30,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Text(
+          'Page ${safeIdx + 1} / $total',
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: CineAuraTheme.goldHighlight,
+          ),
+        ),
+        GestureDetector(
+          onTap: canNext ? () => _flipTo(safeIdx + 1, total) : null,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: canNext
+                  ? CineAuraTheme.primaryViolet.withValues(alpha: 0.25)
+                  : Colors.white.withValues(alpha: 0.03),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(
+                color: canNext
+                    ? CineAuraTheme.goldHighlight.withValues(alpha: 0.6)
+                    : Colors.white.withValues(alpha: 0.06),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Flip Next',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: canNext ? CineAuraTheme.goldHighlight : Colors.white30,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.keyboard_arrow_up_rounded,
+                  size: 16,
+                  color: canNext ? CineAuraTheme.goldHighlight : Colors.white30,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
