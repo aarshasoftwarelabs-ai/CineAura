@@ -90,11 +90,25 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
         final fallbackUrl = _currentAudio.streamUrl.isNotEmpty
             ? _currentAudio.streamUrl
             : (widget.episode?.streamUrl ?? widget.title.streamUrl);
-        playbackUri = vaultUri ?? Uri.parse(fallbackUrl);
+        if (vaultUri == null && fallbackUrl.trim().isEmpty) {
+          if (!mounted) return;
+          setState(() {
+            _error =
+                'Full movie video is not uploaded yet. Watch the Official Trailer from the movie page!';
+            _initializing = false;
+          });
+          return;
+        }
+        playbackUri = vaultUri ?? Uri.parse(fallbackUrl.trim());
       }
 
       final prev = _controller;
-      final ctrl = VideoPlayerController.networkUrl(playbackUri);
+      final isHls = playbackUri.path.toLowerCase().contains('.m3u8') ||
+          widget.title.sourceType == VideoSourceType.directHls;
+      final ctrl = VideoPlayerController.networkUrl(
+        playbackUri,
+        formatHint: isHls ? VideoFormat.hls : null,
+      );
       await ctrl.initialize();
       await ctrl.setVolume(_volume);
       final targetPos = seekAt ?? widget.initialPosition;
@@ -117,7 +131,10 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Unable to load stream: $e';
+        final rawErr = e.toString();
+        _error = rawErr.contains('Source error') || rawErr.contains('404')
+            ? 'Video source is still uploading or unavailable (404 / Source error). Verify the Gcore video status is "ready".'
+            : 'Unable to load stream: $rawErr';
         _initializing = false;
       });
     }
@@ -276,9 +293,69 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                     color: CineAuraTheme.primaryViolet,
                   )
                 : _error != null
-                ? Text(
-                    _error!,
-                    style: const TextStyle(color: Colors.white70),
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 28),
+                    child: Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: CineAuraTheme.smokedCharcoal.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: CineAuraTheme.accentAmber.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.cloud_off_rounded,
+                            color: CineAuraTheme.goldHighlight,
+                            size: 36,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            _error!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              OutlinedButton(
+                                onPressed: () => Navigator.of(context).pop(),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  side: BorderSide(
+                                    color: Colors.white.withValues(alpha: 0.3),
+                                  ),
+                                ),
+                                child: const Text('Go Back'),
+                              ),
+                              const SizedBox(width: 10),
+                              ElevatedButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _error = null;
+                                    _initializing = true;
+                                  });
+                                  _initPlayer();
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: CineAuraTheme.accentAmber,
+                                  foregroundColor: Colors.black,
+                                ),
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                   )
                 : AspectRatio(
                     aspectRatio: ctrl!.value.aspectRatio,
@@ -295,7 +372,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
           ),
 
           // Gesture Layer: Left brightness / Right volume / Double-tap seek
-          if (!_isLocked)
+          if (!_isLocked && _error == null)
             Row(
               children: [
                 Expanded(

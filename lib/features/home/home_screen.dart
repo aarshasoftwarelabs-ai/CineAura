@@ -735,7 +735,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildContinueWatchingRow() {
-    final items = widget.catalog.where((m) => m.isReleasedNow).take(4).toList();
+    final readyItems =
+        widget.catalog.where((m) => m.isFullVideoReady).take(4).toList();
+    final items = readyItems.isNotEmpty
+        ? readyItems
+        : widget.catalog.where((m) => m.isReleasedNow).take(4).toList();
     if (items.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -755,7 +759,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 title.id,
               );
               return GestureDetector(
-                onTap: () => widget.onPlayTitle(title),
+                onTap: () => title.isFullVideoPending
+                    ? widget.onOpenDetail(title)
+                    : widget.onPlayTitle(title),
                 onLongPress: () => _openPeek(title),
                 child: SizedBox(
                   width: 176,

@@ -285,6 +285,49 @@ class CatalogService {
       combined.addAll(_curatedCatalog.where((m) => m.isComingSoon));
     }
 
+    if (AppConfig.hasGcore &&
+        GcoreStreamingService.instance.unreadyStreamUrls.isNotEmpty) {
+      final unready = GcoreStreamingService.instance.unreadyStreamUrls;
+      for (var i = 0; i < combined.length; i++) {
+        final m = combined[i];
+        if (m.hasFullMovieVideo && unready.contains(m.streamUrl)) {
+          combined[i] = MediaTitle(
+            id: m.id,
+            title: m.title,
+            tagline: m.tagline,
+            overview: m.overview,
+            category: m.category,
+            languageLabel: m.languageLabel,
+            releaseYear: m.releaseYear,
+            rating: m.rating,
+            runtimeMinutes: m.runtimeMinutes,
+            posterUrl: m.posterUrl,
+            backdropUrl: m.backdropUrl,
+            ambientColor: m.ambientColor,
+            genres: m.genres,
+            streamUrl: '',
+            sourceType: m.sourceType,
+            hasFullMovieVideo: false,
+            isSeries: m.isSeries,
+            isUpcoming: m.isUpcoming,
+            isJustReleased: m.isJustReleased,
+            isDownloadable: false,
+            fileSizeMb: m.fileSizeMb,
+            releaseCountdownLabel: m.releaseCountdownLabel,
+            releaseDate: m.releaseDate,
+            tmdbId: m.tmdbId,
+            requestCount: m.requestCount,
+            trailerYoutubeKey: m.trailerYoutubeKey,
+            youtubeFullVideoId: m.youtubeFullVideoId,
+            audioTracks: m.audioTracks,
+            cast: m.cast,
+            episodes: m.episodes,
+            chapters: m.chapters,
+          );
+        }
+      }
+    }
+
     if (AppConfig.hasTmdb) {
       await _hydrateMissingTmdbArtwork(combined);
       // Remove any generic TMDB discovery card that now duplicates a hydrated

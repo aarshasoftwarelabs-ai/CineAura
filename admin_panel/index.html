@@ -560,12 +560,19 @@
         const url = v.hls_url || v.hls_cmaf_url || v.dash_url || '';
         const item = document.createElement('div');
         item.className = 'gcore-item ' + (ready ? 'ready' : '');
-        item.innerHTML = `<div class="title">${v.name || 'Video #' + v.id}</div><div class="meta">${ready ? 'READY • Click to use .m3u8' : 'Status: ' + v.status}</div>`;
+        item.style.opacity = ready ? '1' : '0.62';
+        item.innerHTML = `<div class="title">${v.name || 'Video #' + v.id}</div><div class="meta" style="color:${ready ? '#6ee7b7' : '#fca5a5'}">${ready ? 'READY • Click to use .m3u8' : 'NOT UPLOADED (status: ' + v.status + ') — Upload in Gcore first'}</div>`;
         item.onclick = () => {
+          const cleaned = cleanFilenameForSearch(v.name || '');
+          if (!ready) {
+            const msg = document.getElementById('publishMsg');
+            msg.className = 'msg err';
+            msg.textContent = `Gcore video "${v.name}" status is "${v.status}" (file not uploaded yet). Upload the video in Gcore Portal until status is "ready"!`;
+            return;
+          }
           if (!url) return;
           setSourceType('r2_hls', document.querySelector('[data-src="r2_hls"]'));
           document.getElementById('streamUrl').value = url;
-          const cleaned = cleanFilenameForSearch(v.name || '');
           if (!document.getElementById('titleInput').value && cleaned) {
             document.getElementById('titleInput').value = cleaned;
           }

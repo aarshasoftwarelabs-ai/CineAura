@@ -65,6 +65,7 @@ class GcoreStreamingService {
   );
 
   String? lastError;
+  Set<String> unreadyStreamUrls = {};
 
   Options _authOptions() => Options(
         headers: {
@@ -100,6 +101,11 @@ class GcoreStreamingService {
           .whereType<Map<String, dynamic>>()
           .map(GcoreVideoItem.fromJson)
           .toList();
+
+      unreadyStreamUrls = parsed
+          .where((v) => !v.isReady && v.bestStreamUrl.isNotEmpty)
+          .map((v) => v.bestStreamUrl)
+          .toSet();
 
       // Hydrate ready items missing hls_url using individual lookup if needed.
       final hydrated = <GcoreVideoItem>[];
