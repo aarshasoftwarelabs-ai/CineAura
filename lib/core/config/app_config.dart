@@ -24,5 +24,7 @@ class AppConfig {
 
   static bool get hasTmdb => tmdbApiKey.isNotEmpty;
   static bool get hasSupabase =>
-      supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
+      supabaseUrl.startsWith('https://') &&
+      !supabaseUrl.contains('YOUR_PROJECT_REF') &&
+      supabaseAnonKey.isNotEmpty;
 }
