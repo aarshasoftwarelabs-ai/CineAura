@@ -132,9 +132,32 @@
       margin-top: 10px; background: rgba(0,0,0,0.55); border: 1px solid rgba(245,158,11,0.45);
       border-radius: 12px; padding: 10px; font-size: 11px; color: #e5e7eb; overflow-x: auto; display: none;
     }
+    .lock-overlay {
+      position: fixed; inset: 0; background: rgba(9, 10, 15, 0.94); backdrop-filter: blur(14px);
+      display: none; place-items: center; z-index: 9999; padding: 20px;
+    }
+    .lock-box {
+      width: 100%; max-width: 380px; background: var(--card); border: 1px solid rgba(139, 92, 246, 0.45);
+      border-radius: 20px; padding: 24px; box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+    }
   </style>
 </head>
 <body>
+  <div id="lockOverlay" class="lock-overlay">
+    <div class="lock-box">
+      <div class="brand" style="margin-bottom:14px">
+        <div class="logo">CA</div>
+        <div>
+          <h1>CineAura Studio</h1>
+          <p>Online Admin Panel Protection</p>
+        </div>
+      </div>
+      <label>Enter Admin Panel Password</label>
+      <input id="panelPassInput" type="password" placeholder="ADMIN_PANEL_PASSWORD" onkeydown="if(event.key==='Enter')unlockPanel()" />
+      <button class="btn-primary" style="width:100%;margin-top:12px" onclick="unlockPanel()">Unlock Studio</button>
+      <div id="lockErr" class="msg err"></div>
+    </div>
+  </div>
   <div class="wrap">
     <header>
       <div class="brand">
@@ -364,6 +387,12 @@
     async function loadStatus() {
       const res = await fetch('/api/status');
       const s = await res.json();
+      if (s.panelLocked) {
+        document.getElementById('lockOverlay').style.display = 'grid';
+        return false;
+      }
+      document.getElementById('lockOverlay').style.display = 'none';
+
       const tmdb = document.getElementById('badgeTmdb');
       tmdb.textContent = s.tmdbReady ? 'TMDB: Ready' : 'TMDB: Missing Key';
       tmdb.className = 'pill ' + (s.tmdbReady ? 'ok' : 'warn');
@@ -379,6 +408,23 @@
 
       if (s.r2PublicBaseUrl && !document.getElementById('streamUrl').value) {
         document.getElementById('streamUrl').placeholder = `${s.r2PublicBaseUrl}/movie.mp4`;
+      }
+      return true;
+    }
+
+    async function unlockPanel() {
+      const password = document.getElementById('panelPassInput').value.trim();
+      const err = document.getElementById('lockErr');
+      err.style.display = 'none';
+      const res = await fetch('/api/panel-login', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({password})
+      });
+      if (res.ok) {
+        await initDashboard();
+      } else {
+        err.style.display = 'block';
+        err.textContent = 'Wrong password. Check ADMIN_PANEL_PASSWORD in Render Environment.';
       }
     }
 
@@ -591,11 +637,17 @@
       loadPublishedTitles();
     }
 
+    async function initDashboard() {
+      const unlocked = await loadStatus();
+      if (unlocked) {
+        loadGcoreVideos();
+        loadPublishedTitles();
+      }
+    }
+
     document.getElementById('releaseDateInput').value = todayIso();
     updateReleaseBadge();
-    loadStatus();
-    loadGcoreVideos();
-    loadPublishedTitles();
+    initDashboard();
   </script>
 </body>
 </html>

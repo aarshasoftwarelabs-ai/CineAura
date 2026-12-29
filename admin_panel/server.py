@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import http.client
 import json
 import os
@@ -6,17 +8,30 @@ import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
-PORT = int(os.environ.get("CINEAURA_ADMIN_PORT", "8787"))
+PORT = int(os.environ.get("PORT") or os.environ.get("CINEAURA_ADMIN_PORT", "8787"))
+HOST = os.environ.get("HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
 
 _DOH_IP_CACHE = None
 _AUTH_SESSION = {"access_token": None, "email": None}
 
+ENV_KEYS = (
+    "TMDB_API_KEY",
+    "TMDB_READ_TOKEN",
+    "SUPABASE_URL",
+    "SUPABASE_ANON_KEY",
+    "GCORE_API_KEY",
+    "R2_PUBLIC_BASE_URL",
+    "ADMIN_PANEL_PASSWORD",
+)
+
 
 def load_env():
+    file_env = {}
     for candidate in (
         os.path.join(ROOT_DIR, "assets", "env.json"),
         os.path.join(ROOT_DIR, "env.json"),
@@ -24,10 +39,24 @@ def load_env():
         if os.path.exists(candidate):
             try:
                 with open(candidate, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    loaded = json.load(f)
+                    if isinstance(loaded, dict):
+                        file_env = loaded
+                        break
             except Exception:
                 pass
-    return {}
+
+    merged = dict(file_env)
+    for k in ENV_KEYS:
+        val = (os.environ.get(k) or "").strip()
+        if val:
+            merged[k] = val
+    return merged
+
+
+def _panel_cookie_token(password, env):
+    secret = (env.get("SUPABASE_ANON_KEY") or env.get("TMDB_API_KEY") or "cineaura").encode("utf-8")
+    return hmac.new(secret, password.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def resolve_tmdb_ip():
@@ -105,11 +134,30 @@ class AdminHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         return
 
-    def _send_json(self, status, data):
+    def _is_panel_unlocked(self, env):
+        panel_pw = (env.get("ADMIN_PANEL_PASSWORD") or "").strip()
+        if not panel_pw:
+            return True
+        raw_cookie = self.headers.get("Cookie", "")
+        cookie = SimpleCookie()
+        try:
+            cookie.load(raw_cookie)
+        except Exception:
+            return False
+        morsel = cookie.get("ca_admin")
+        if not morsel:
+            return False
+        expected = _panel_cookie_token(panel_pw, env)
+        return hmac.compare_digest(morsel.value, expected)
+
+    def _send_json(self, status, data, extra_headers=None):
         body = json.dumps(data).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -123,34 +171,45 @@ class AdminHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         env = load_env()
 
+        if parsed.path == "/health":
+            self._send_json(200, {"ok": True})
+            return
+
         if parsed.path in ("/", "/index.html"):
             with open(HTML_PATH, "rb") as f:
                 content = f.read()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)
             return
 
         if parsed.path == "/api/status":
+            unlocked = self._is_panel_unlocked(env)
             self._send_json(
                 200,
                 {
+                    "panelLocked": not unlocked,
                     "tmdbReady": bool(env.get("TMDB_API_KEY") or env.get("TMDB_READ_TOKEN")),
                     "gcoreReady": bool(env.get("GCORE_API_KEY")),
                     "supabaseReady": bool(env.get("SUPABASE_URL") and env.get("SUPABASE_ANON_KEY")),
-                    "supabaseUrl": env.get("SUPABASE_URL", ""),
-                    "r2PublicBaseUrl": env.get("R2_PUBLIC_BASE_URL", ""),
-                    "signedInEmail": _AUTH_SESSION.get("email"),
+                    "supabaseUrl": env.get("SUPABASE_URL", "") if unlocked else "",
+                    "r2PublicBaseUrl": env.get("R2_PUBLIC_BASE_URL", "") if unlocked else "",
+                    "signedInEmail": _AUTH_SESSION.get("email") if unlocked else None,
                 },
             )
+            return
+
+        if not self._is_panel_unlocked(env):
+            self._send_json(401, {"error": "Panel locked. Enter ADMIN_PANEL_PASSWORD first."})
             return
 
         if parsed.path == "/api/gcore/videos":
             gcore_key = (env.get("GCORE_API_KEY") or "").strip()
             if not gcore_key:
-                self._send_json(400, {"error": "GCORE_API_KEY missing in assets/env.json"})
+                self._send_json(400, {"error": "GCORE_API_KEY missing in environment variables"})
                 return
             status, data = http_json(
                 "https://api.gcore.com/streaming/videos",
@@ -225,6 +284,27 @@ class AdminHandler(BaseHTTPRequestHandler):
         env = load_env()
         body = self._read_json()
 
+        if parsed.path == "/api/panel-login":
+            panel_pw = (env.get("ADMIN_PANEL_PASSWORD") or "").strip()
+            entered = (body.get("password") or "").strip()
+            if not panel_pw or hmac.compare_digest(entered, panel_pw):
+                tok = _panel_cookie_token(panel_pw, env) if panel_pw else "local"
+                cookie_flags = "Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"
+                if self.headers.get("X-Forwarded-Proto") == "https":
+                    cookie_flags += "; Secure"
+                self._send_json(
+                    200,
+                    {"ok": True},
+                    extra_headers={"Set-Cookie": f"ca_admin={tok}; {cookie_flags}"},
+                )
+            else:
+                self._send_json(401, {"ok": False, "error": "Wrong Admin Panel Password"})
+            return
+
+        if not self._is_panel_unlocked(env):
+            self._send_json(401, {"ok": False, "message": "Panel locked. Unlock first."})
+            return
+
         if parsed.path == "/api/supabase/signin":
             sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
             sb_key = env.get("SUPABASE_ANON_KEY") or ""
@@ -246,7 +326,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
             sb_key = env.get("SUPABASE_ANON_KEY") or ""
             if not sb_url or not sb_key:
-                self._send_json(400, {"ok": False, "message": "Supabase missing in assets/env.json"})
+                self._send_json(400, {"ok": False, "message": "Supabase missing in environment variables"})
                 return
 
             headers = {
@@ -376,6 +456,6 @@ class AdminHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), AdminHandler)
-    print(f"CineAura Browser Admin Panel running at http://127.0.0.1:{PORT}")
+    server = ThreadingHTTPServer((HOST, PORT), AdminHandler)
+    print(f"CineAura Browser Admin Panel running at http://{HOST}:{PORT}")
     server.serve_forever()

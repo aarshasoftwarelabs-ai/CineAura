@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: cineaura-admin-panel
+    runtime: python
+    plan: free
+    buildCommand: python -m py_compile admin_panel/server.py
+    startCommand: python admin_panel/server.py
+    healthCheckPath: /health
+    envVars:
+      - key: TMDB_API_KEY
+        sync: false
+      - key: TMDB_READ_TOKEN
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: GCORE_API_KEY
+        sync: false
+      - key: R2_PUBLIC_BASE_URL
+        sync: false
+      - key: ADMIN_PANEL_PASSWORD
+        sync: false
