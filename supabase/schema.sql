@@ -155,6 +155,7 @@ create policy "Authenticated admins can write video_sources"
   using (true) with check (true);
 
 grant insert, update, delete on public.titles, public.video_sources to authenticated;
+grant all on public.titles, public.seasons, public.episodes, public.video_sources to service_role;
 
 -- Fan Demand Tracker ("Request Priority 4K Upload" votes shown in Render Admin Panel)
 create table if not exists public.upload_requests (

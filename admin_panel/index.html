@@ -294,7 +294,7 @@
             <button class="btn-ghost" onclick="signInSupabase()">Sign In</button>
           </div>
 
-          <button class="btn-primary" style="width:100%;margin-top:16px;padding:13px;font-size:14.5px" onclick="publishMovie()">
+          <button id="publishBtn" class="btn-primary" style="width:100%;margin-top:16px;padding:13px;font-size:14.5px" onclick="publishMovie()">
             Publish Live to CineAura App
           </button>
 
@@ -356,6 +356,7 @@
     let currentCategory = 'hollywood';
     let currentSourceType = 'r2_hls';
     let isSignedIn = false;
+    let isPublishing = false;
 
     const ADMIN_SQL = `grant usage on schema public to anon, authenticated;\ngrant select on public.titles, public.seasons, public.episodes, public.video_sources to anon, authenticated;\ngrant select, insert, update, delete on public.watch_progress, public.watchlist, public.release_alerts to authenticated;\n\ndrop policy if exists "Authenticated admins can write titles" on public.titles;\ncreate policy "Authenticated admins can write titles" on public.titles for all to authenticated using (true) with check (true);\n\ndrop policy if exists "Authenticated admins can write video_sources" on public.video_sources;\ncreate policy "Authenticated admins can write video_sources" on public.video_sources for all to authenticated using (true) with check (true);\n\ngrant insert, update, delete on public.titles, public.video_sources to authenticated;`;
 
@@ -620,6 +621,7 @@
     }
 
     async function publishMovie() {
+      if (isPublishing) return;
       const title = document.getElementById('titleInput').value.trim();
       const releaseDate = document.getElementById('releaseDateInput').value || todayIso();
       const status = releaseDate > todayIso() ? 'upcoming' : 'released';
@@ -627,6 +629,7 @@
       const msg = document.getElementById('publishMsg');
       const sqlWrap = document.getElementById('rlsSqlWrap');
       const sqlBox = document.getElementById('rlsSqlBox');
+      const btn = document.getElementById('publishBtn');
       sqlWrap.style.display = 'none';
 
       if (!title) {
@@ -635,59 +638,68 @@
         return;
       }
 
-      if (!isSignedIn) {
-        const email = document.getElementById('sbEmail').value.trim();
-        const password = document.getElementById('sbPass').value.trim();
-        if (email && password) {
-          const ok = await signInSupabase(true);
-          if (!ok) return;
+      isPublishing = true;
+      btn.disabled = true;
+      btn.textContent = 'Publishing...';
+      try {
+        if (!isSignedIn) {
+          const email = document.getElementById('sbEmail').value.trim();
+          const password = document.getElementById('sbPass').value.trim();
+          if (email && password) {
+            const ok = await signInSupabase(true);
+            if (!ok) return;
+          }
         }
-      }
 
-      const payload = {
-        tmdb_id: selectedTmdbId,
-        is_series: isSeries || currentCategory === 'web_series',
-        category: currentCategory,
-        original_language: selectedOrigLang,
-        title,
-        tagline: selectedTagline || undefined,
-        genres: selectedGenres,
-        trailer_yt_key: selectedTrailerKey || undefined,
-        overview: document.getElementById('overviewInput').value.trim(),
-        poster_url: document.getElementById('posterInput').value.trim(),
-        backdrop_url: document.getElementById('backdropInput').value.trim(),
-        rating: selectedRating,
-        runtime_minutes: selectedRuntime,
-        release_at: new Date(releaseDate + 'T00:00:00Z').toISOString(),
-        status,
-        source_type: currentSourceType,
-        stream_url: document.getElementById('streamUrl').value.trim(),
-        hindi_dub_url: document.getElementById('hindiDubUrl').value.trim(),
-        youtube_video_id: document.getElementById('youtubeId').value.trim(),
-        quality: document.getElementById('qualitySelect').value,
-        is_downloadable: document.getElementById('downloadableSelect').value === 'true',
-        primary_lang: primaryLang
-      };
+        const payload = {
+          tmdb_id: selectedTmdbId,
+          is_series: isSeries || currentCategory === 'web_series',
+          category: currentCategory,
+          original_language: selectedOrigLang,
+          title,
+          tagline: selectedTagline || undefined,
+          genres: selectedGenres,
+          trailer_yt_key: selectedTrailerKey || undefined,
+          overview: document.getElementById('overviewInput').value.trim(),
+          poster_url: document.getElementById('posterInput').value.trim(),
+          backdrop_url: document.getElementById('backdropInput').value.trim(),
+          rating: selectedRating,
+          runtime_minutes: selectedRuntime,
+          release_at: new Date(releaseDate + 'T00:00:00Z').toISOString(),
+          status,
+          source_type: currentSourceType,
+          stream_url: document.getElementById('streamUrl').value.trim(),
+          hindi_dub_url: document.getElementById('hindiDubUrl').value.trim(),
+          youtube_video_id: document.getElementById('youtubeId').value.trim(),
+          quality: document.getElementById('qualitySelect').value,
+          is_downloadable: document.getElementById('downloadableSelect').value === 'true',
+          primary_lang: primaryLang
+        };
 
-      const res = await fetch('/api/supabase/publish', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (data.ok) {
-        msg.className = 'msg ok';
-        msg.textContent = `Published "${title}" live to Supabase & CineAura app!`;
-        loadPublishedTitles();
-      } else {
-        msg.className = 'msg err';
-        const detail = typeof data.message === 'string' ? data.message : JSON.stringify(data.message || data);
-        msg.textContent = data.needsRlsPolicy
-          ? `Supabase permission needed (${detail}). Make sure you signed in & ran the SQL below once:`
-          : `Error: ${detail}`;
-        if (data.needsRlsPolicy) {
-          sqlBox.textContent = ADMIN_SQL;
-          sqlWrap.style.display = 'block';
+        const res = await fetch('/api/supabase/publish', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (data.ok) {
+          msg.className = 'msg ok';
+          msg.textContent = `Published "${title}" live to Supabase & CineAura app!`;
+          loadPublishedTitles();
+        } else {
+          msg.className = 'msg err';
+          const detail = typeof data.message === 'string' ? data.message : JSON.stringify(data.message || data);
+          msg.textContent = data.needsRlsPolicy
+            ? `Supabase permission needed (${detail}). Make sure you signed in & ran the SQL below once:`
+            : `Error: ${detail}`;
+          if (data.needsRlsPolicy) {
+            sqlBox.textContent = ADMIN_SQL;
+            sqlWrap.style.display = 'block';
+          }
         }
+      } finally {
+        isPublishing = false;
+        btn.disabled = false;
+        btn.textContent = 'Publish Live to CineAura App';
       }
     }
 

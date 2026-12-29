@@ -219,7 +219,9 @@ class CatalogService {
           final duplicate = combined.any(
             (existing) =>
                 existing.id == item.id ||
-                (item.tmdbId != null && existing.tmdbId == item.tmdbId),
+                (item.tmdbId != null && existing.tmdbId == item.tmdbId) ||
+                (item.streamUrl.isNotEmpty &&
+                    existing.streamUrl == item.streamUrl),
           );
           if (!duplicate) {
             combined.add(item);
@@ -655,9 +657,14 @@ class CatalogService {
           releaseYear: parsedDate?.year ?? 2026,
           rating: ((r['rating'] as num?)?.toDouble()) ?? 8.0,
           runtimeMinutes: (r['runtime_minutes'] as num?)?.toInt() ?? 120,
-          posterUrl: (r['poster_url'] as String?) ?? _curatedCatalog.first.posterUrl,
-          backdropUrl:
-              (r['backdrop_url'] as String?) ?? _curatedCatalog.first.backdropUrl,
+          posterUrl: ((r['poster_url'] as String?) ?? '').isNotEmpty
+              ? r['poster_url'] as String
+              : _curatedCatalog.first.posterUrl,
+          backdropUrl: ((r['backdrop_url'] as String?) ?? '').isNotEmpty
+              ? r['backdrop_url'] as String
+              : (((r['poster_url'] as String?) ?? '').isNotEmpty
+                  ? r['poster_url'] as String
+                  : _curatedCatalog.first.backdropUrl),
           ambientColor: category == MediaCategory.gujarati
               ? const Color(0xFFF59E0B)
               : const Color(0xFF8B5CF6),
