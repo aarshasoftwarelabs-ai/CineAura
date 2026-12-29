@@ -128,8 +128,7 @@ void main() {
 
       await tester.tap(find.text('Vault'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Encrypted'), findsOneWidget);
-      expect(find.text('Studio'), findsOneWidget);
+      expect(find.text('Encrypted In-App Only'), findsOneWidget);
     },
   );
 

@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineAura Studio — Browser Admin Panel</title>
+  <style>
+    :root {
+      --bg: #090a0f;
+      --card: #12141d;
+      --card-border: rgba(255, 255, 255, 0.1);
+      --violet: #8b5cf6;
+      --amber: #f59e0b;
+      --gold: #fcd34d;
+      --green: #10b981;
+      --red: #ef4444;
+      --text: #f9fafb;
+      --muted: #9ca3af;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 15% 10%, rgba(139, 92, 246, 0.16), transparent 40%),
+                  radial-gradient(circle at 85% 15%, rgba(245, 158, 11, 0.12), transparent 35%),
+                  var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 22px 24px 50px;
+    }
+    .wrap { max-width: 1240px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 14px; margin-bottom: 22px; padding-bottom: 16px;
+      border-bottom: 1px solid var(--card-border);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 42px; height: 42px; border-radius: 14px;
+      background: linear-gradient(135deg, var(--violet), var(--amber));
+      display: grid; place-items: center; font-weight: 900; font-size: 18px; color: #000;
+      box-shadow: 0 0 24px rgba(139, 92, 246, 0.45);
+    }
+    .brand h1 { font-size: 20px; font-weight: 900; letter-spacing: -0.3px; }
+    .brand p { font-size: 12.5px; color: var(--muted); }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 12px; border-radius: 99px; font-size: 12px; font-weight: 700;
+      background: rgba(255,255,255,0.06); border: 1px solid var(--card-border); color: var(--text);
+      text-decoration: none; cursor: pointer;
+    }
+    .pill.ok { border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.14); color: #6ee7b7; }
+    .pill.warn { border-color: rgba(245, 158, 11, 0.5); background: rgba(245, 158, 11, 0.15); color: var(--gold); }
+    .pill.cta { background: linear-gradient(90deg, var(--gold), var(--amber)); color: #000; border: none; }
+    .grid {
+      display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr); gap: 18px;
+    }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card); border: 1px solid var(--card-border);
+      border-radius: 18px; padding: 18px; margin-bottom: 16px;
+    }
+    .card-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 14px; gap: 10px;
+    }
+    .card-head h2 { font-size: 15px; font-weight: 800; }
+    .row { display: flex; gap: 10px; align-items: center; }
+    .row.wrap { flex-wrap: wrap; }
+    input, textarea, select {
+      width: 100%; background: rgba(255,255,255,0.05); color: var(--text);
+      border: 1px solid rgba(255,255,255,0.13); border-radius: 12px;
+      padding: 10px 12px; font-size: 13px; font-family: inherit; outline: none;
+    }
+    input:focus, textarea:focus, select:focus { border-color: var(--violet); }
+    label { display: block; font-size: 11.5px; color: var(--muted); font-weight: 700; margin: 10px 0 5px; }
+    button {
+      border: none; border-radius: 12px; padding: 10px 15px; font-size: 13px; font-weight: 800;
+      cursor: pointer; font-family: inherit; transition: transform 0.12s ease, opacity 0.15s;
+    }
+    button:active { transform: scale(0.98); }
+    .btn-primary {
+      background: linear-gradient(90deg, var(--gold), var(--amber)); color: #000;
+    }
+    .btn-ghost {
+      background: rgba(255,255,255,0.07); color: var(--text); border: 1px solid rgba(255,255,255,0.14);
+    }
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.14); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4);
+      padding: 6px 10px; font-size: 11.5px;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+    .chip {
+      padding: 7px 12px; border-radius: 10px; font-size: 12px; font-weight: 700;
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
+      color: #d1d5db; cursor: pointer;
+    }
+    .chip.active {
+      background: rgba(139, 92, 246, 0.28); border-color: var(--gold); color: var(--gold);
+    }
+    .tmdb-strip {
+      display: flex; gap: 10px; overflow-x: auto; padding: 12px 2px 4px;
+    }
+    .tmdb-card {
+      flex: 0 0 104px; border-radius: 12px; overflow: hidden; cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.14); background: #0c0d14;
+    }
+    .tmdb-card.selected { border: 2px solid var(--gold); }
+    .tmdb-card img { width: 104px; height: 136px; object-fit: cover; display: block; background: #1f2937; }
+    .tmdb-card .tname { padding: 6px; font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .gcore-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .gcore-item {
+      padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.14); cursor: pointer; min-width: 190px; flex: 1 1 190px;
+    }
+    .gcore-item.ready { border-color: rgba(16, 185, 129, 0.5); }
+    .gcore-item .title { font-size: 12.5px; font-weight: 800; margin-bottom: 3px; }
+    .gcore-item .meta { font-size: 11px; color: #6ee7b7; }
+    .catalog-list { display: flex; flex-direction: column; gap: 10px; max-height: 680px; overflow-y: auto; }
+    .cat-row {
+      display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 14px;
+      background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+    }
+    .cat-row img { width: 48px; height: 68px; object-fit: cover; border-radius: 8px; background: #1f2937; flex-shrink: 0; }
+    .cat-row .info { flex: 1; min-width: 0; }
+    .cat-row .info h4 { font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cat-row .info p { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .msg { margin-top: 12px; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; font-weight: 700; display: none; }
+    .msg.ok { display: block; background: rgba(16,185,129,0.16); border: 1px solid rgba(16,185,129,0.5); color: #6ee7b7; }
+    .msg.err { display: block; background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.45); color: #fca5a5; }
+    pre.sql {
+      margin-top: 10px; background: rgba(0,0,0,0.55); border: 1px solid rgba(245,158,11,0.45);
+      border-radius: 12px; padding: 10px; font-size: 11px; color: #e5e7eb; overflow-x: auto; display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo">CA</div>
+        <div>
+          <h1>CineAura Studio — Chrome Admin Panel</h1>
+          <p>Search TMDB + Select 4K Gcore / Cloudflare R2 Streams + 1-Click Publish to App</p>
+        </div>
+      </div>
+      <div class="badges">
+        <span id="badgeTmdb" class="pill">TMDB: Checking...</span>
+        <span id="badgeGcore" class="pill">Gcore: Checking...</span>
+        <span id="badgeSb" class="pill">Supabase: Checking...</span>
+        <a class="pill cta" href="https://portal.gcore.com/streaming/video/list" target="_blank" rel="noopener">
+          + Upload 4K Video in Gcore ↗
+        </a>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- Left Main Publisher Workflow -->
+      <div>
+        <!-- 1. TMDB Search -->
+        <div class="card">
+          <div class="card-head">
+            <h2>1. Search TMDB (Name or Numeric TMDB ID)</h2>
+            <div class="chips" style="margin-top:0">
+              <span id="typeMovie" class="chip active" onclick="setMediaType(false)">Movies</span>
+              <span id="typeTv" class="chip" onclick="setMediaType(true)">TV Series</span>
+            </div>
+          </div>
+          <div class="row">
+            <input id="tmdbQuery" placeholder="Type movie/series name or TMDB ID (e.g. Goldhaana, Dune, 550)" onkeydown="if(event.key==='Enter')searchTmdb()" />
+            <button class="btn-primary" onclick="searchTmdb()">Search</button>
+          </div>
+          <div id="tmdbResults" class="tmdb-strip"></div>
+        </div>
+
+        <!-- 2. Video Source (Gcore + R2 + MP4 + YouTube) -->
+        <div class="card">
+          <div class="card-head">
+            <h2>2. 4K / HD Video Source (Gcore VOD / Cloudflare R2 / MP4)</h2>
+            <button class="btn-ghost" onclick="loadGcoreVideos()">↻ Refresh Gcore Videos</button>
+          </div>
+          <div id="gcoreList" class="gcore-strip">
+            <div style="font-size:12px;color:var(--muted)">Loading your Gcore Streaming videos...</div>
+          </div>
+
+          <div class="chips">
+            <span class="chip active" data-src="r2_hls" onclick="setSourceType('r2_hls', this)">Gcore / R2 HLS (.m3u8)</span>
+            <span class="chip" data-src="r2_mp4" onclick="setSourceType('r2_mp4', this)">R2 / Direct MP4</span>
+            <span class="chip" data-src="youtube_official" onclick="setSourceType('youtube_official', this)">YouTube Full Movie ID</span>
+          </div>
+
+          <div id="urlInputs">
+            <label>Primary Stream URL (.m3u8 or .mp4)</label>
+            <input id="streamUrl" placeholder="https://video.gcore.live/hls/.../master.m3u8 or https://pub-xxx.r2.dev/movie.mp4" />
+            <div id="hindiDubWrap" style="display:block">
+              <label>Hindi Dubbed Stream URL (Optional — for Hollywood Dual-Audio)</label>
+              <input id="hindiDubUrl" placeholder="Optional: https://.../movie-hindi-dub.m3u8" />
+            </div>
+          </div>
+          <div id="ytInputs" style="display:none">
+            <label>YouTube Full Movie Video ID (11 characters)</label>
+            <input id="youtubeId" placeholder="e.g. dQw4w9WgXcQ" />
+          </div>
+        </div>
+
+        <!-- 3. Metadata & Publish -->
+        <div class="card">
+          <div class="card-head">
+            <h2>3. Category, Release Date & Publish</h2>
+            <span id="releaseModePill" class="pill ok">RELEASED</span>
+          </div>
+          <label>Title</label>
+          <input id="titleInput" placeholder="Movie or Web Series Title" />
+          <label>Overview</label>
+          <textarea id="overviewInput" rows="2" placeholder="Story summary..."></textarea>
+
+          <div class="row wrap" style="margin-top:6px">
+            <div style="flex:1;min-width:170px">
+              <label>Poster Image URL</label>
+              <input id="posterInput" placeholder="https://image.tmdb.org/t/p/w780/..." />
+            </div>
+            <div style="flex:1;min-width:170px">
+              <label>Backdrop Image URL</label>
+              <input id="backdropInput" placeholder="https://image.tmdb.org/t/p/w780/..." />
+            </div>
+          </div>
+
+          <label>Category</label>
+          <div class="chips" id="catChips">
+            <span class="chip" data-cat="gujarati" onclick="setCategory('gujarati')">Gujarati</span>
+            <span class="chip" data-cat="bollywood" onclick="setCategory('bollywood')">Bollywood</span>
+            <span class="chip active" data-cat="hollywood" onclick="setCategory('hollywood')">Hollywood</span>
+            <span class="chip" data-cat="web_series" onclick="setCategory('web_series')">Web Series</span>
+          </div>
+
+          <div class="row wrap" style="margin-top:6px">
+            <div style="flex:1;min-width:150px">
+              <label>Release Date (Auto Released vs Coming Soon)</label>
+              <input id="releaseDateInput" type="date" onchange="updateReleaseBadge()" />
+            </div>
+            <div style="width:120px">
+              <label>Quality</label>
+              <select id="qualitySelect">
+                <option value="4K">4K UHD</option>
+                <option value="1080p">1080p HD</option>
+                <option value="720p">720p</option>
+              </select>
+            </div>
+            <div style="width:130px">
+              <label>Offline Save</label>
+              <select id="downloadableSelect">
+                <option value="false">Stream Only</option>
+                <option value="true">Allow Vault MP4</option>
+              </select>
+            </div>
+          </div>
+
+          <label>Supabase Admin Sign-In (Required if RLS asks auth)</label>
+          <div class="row wrap">
+            <input id="sbEmail" style="flex:1;min-width:160px" placeholder="Supabase Admin Email" />
+            <input id="sbPass" type="password" style="flex:1;min-width:130px" placeholder="Password" />
+            <button class="btn-ghost" onclick="signInSupabase()">Sign In</button>
+          </div>
+
+          <button class="btn-primary" style="width:100%;margin-top:16px;padding:13px;font-size:14.5px" onclick="publishMovie()">
+            Publish Live to CineAura App
+          </button>
+
+          <div id="publishMsg" class="msg"></div>
+          <pre id="rlsSqlBox" class="sql"></pre>
+        </div>
+      </div>
+
+      <!-- Right Sidebar: Live Catalog & Chrome Workflow -->
+      <div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Live Published Movies (Supabase)</h2>
+            <button class="btn-ghost" onclick="loadPublishedTitles()">↻ Refresh</button>
+          </div>
+          <div id="publishedList" class="catalog-list">
+            <div style="font-size:12.5px;color:var(--muted)">Loading published titles...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Quick Chrome Workflow</h2></div>
+          <ol style="padding-left:18px;font-size:12.5px;color:#d1d5db;line-height:1.65">
+            <li>Click <b>+ Upload 4K Video in Gcore</b> above → upload MP4 or <b>Import from Google Drive</b>.</li>
+            <li>Wait until video status turns <b>ready</b> in Gcore, then click <b>↻ Refresh Gcore Videos</b> here.</li>
+            <li>Search the movie in <b>1. Search TMDB</b> → tap a poster to auto-fill metadata &amp; release date.</li>
+            <li>Tap your Gcore video (auto-fills <code>.m3u8</code>) → click <b>Publish Live to CineAura App</b>!</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let isSeries = false;
+    let selectedTmdbId = null;
+    let selectedOrigLang = 'en';
+    let selectedRating = 8.2;
+    let selectedRuntime = 130;
+    let currentCategory = 'hollywood';
+    let currentSourceType = 'r2_hls';
+
+    const ADMIN_SQL = `drop policy if exists "Authenticated admins can write titles" on public.titles;\ncreate policy "Authenticated admins can write titles" on public.titles for all to authenticated using (true) with check (true);\n\ndrop policy if exists "Authenticated admins can write video_sources" on public.video_sources;\ncreate policy "Authenticated admins can write video_sources" on public.video_sources for all to authenticated using (true) with check (true);\n\ngrant insert, update, delete on public.titles, public.video_sources to authenticated;`;
+
+    function todayIso() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function updateReleaseBadge() {
+      const val = document.getElementById('releaseDateInput').value;
+      const pill = document.getElementById('releaseModePill');
+      if (!val || val <= todayIso()) {
+        pill.textContent = 'RELEASED';
+        pill.className = 'pill ok';
+      } else {
+        pill.textContent = 'COMING SOON';
+        pill.className = 'pill warn';
+      }
+    }
+
+    function setMediaType(tv) {
+      isSeries = tv;
+      document.getElementById('typeMovie').classList.toggle('active', !tv);
+      document.getElementById('typeTv').classList.toggle('active', tv);
+    }
+
+    function setCategory(cat) {
+      currentCategory = cat;
+      document.querySelectorAll('#catChips .chip').forEach(el => {
+        el.classList.toggle('active', el.dataset.cat === cat);
+      });
+      document.getElementById('hindiDubWrap').style.display = cat === 'hollywood' ? 'block' : 'none';
+    }
+
+    function setSourceType(src, el) {
+      currentSourceType = src;
+      document.querySelectorAll('[data-src]').forEach(c => c.classList.remove('active'));
+      if (el) el.classList.add('active');
+      document.getElementById('urlInputs').style.display = src === 'youtube_official' ? 'none' : 'block';
+      document.getElementById('ytInputs').style.display = src === 'youtube_official' ? 'block' : 'none';
+      document.getElementById('downloadableSelect').value = src === 'r2_mp4' ? 'true' : 'false';
+    }
+
+    async function loadStatus() {
+      const res = await fetch('/api/status');
+      const s = await res.json();
+      const tmdb = document.getElementById('badgeTmdb');
+      tmdb.textContent = s.tmdbReady ? 'TMDB: Ready' : 'TMDB: Missing Key';
+      tmdb.className = 'pill ' + (s.tmdbReady ? 'ok' : 'warn');
+
+      const gc = document.getElementById('badgeGcore');
+      gc.textContent = s.gcoreReady ? 'Gcore VOD: Connected' : 'Gcore: Add Key';
+      gc.className = 'pill ' + (s.gcoreReady ? 'ok' : 'warn');
+
+      const sb = document.getElementById('badgeSb');
+      sb.textContent = s.signedInEmail ? `Supabase: ${s.signedInEmail}` : (s.supabaseReady ? 'Supabase: Live' : 'Supabase: Missing');
+      sb.className = 'pill ' + (s.supabaseReady ? 'ok' : 'warn');
+
+      if (s.r2PublicBaseUrl && !document.getElementById('streamUrl').value) {
+        document.getElementById('streamUrl').placeholder = `${s.r2PublicBaseUrl}/movie.mp4`;
+      }
+    }
+
+    async function searchTmdb() {
+      const q = document.getElementById('tmdbQuery').value.trim();
+      if (!q) return;
+      const box = document.getElementById('tmdbResults');
+      box.innerHTML = '<div style="font-size:12px;color:var(--muted)">Searching TMDB...</div>';
+      const res = await fetch(`/api/tmdb/search?q=${encodeURIComponent(q)}&type=${isSeries ? 'tv' : 'movie'}`);
+      const data = await res.json();
+      if (data.error) {
+        box.innerHTML = `<div style="font-size:12px;color:#fca5a5">${data.error}</div>`;
+        return;
+      }
+      const hits = data.results || [];
+      if (!hits.length) {
+        box.innerHTML = '<div style="font-size:12px;color:var(--muted)">No TMDB matches found.</div>';
+        return;
+      }
+      box.innerHTML = '';
+      hits.forEach(m => {
+        const div = document.createElement('div');
+        div.className = 'tmdb-card';
+        const poster = m.poster_path ? `https://image.tmdb.org/t/p/w342${m.poster_path}` : '';
+        const title = m.title || m.name || 'Untitled';
+        div.innerHTML = `<img src="${poster}" alt="" /><div class="tname">${title}</div>`;
+        div.onclick = () => {
+          document.querySelectorAll('.tmdb-card').forEach(c => c.classList.remove('selected'));
+          div.classList.add('selected');
+          selectedTmdbId = m.id;
+          selectedOrigLang = (m.original_language || 'en').toLowerCase();
+          selectedRating = Number(m.vote_average || 8.0).toFixed(1);
+          selectedRuntime = m.runtime || (isSeries ? 45 : 130);
+          document.getElementById('titleInput').value = title;
+          document.getElementById('overviewInput').value = m.overview || '';
+          document.getElementById('posterInput').value = m.poster_path ? `https://image.tmdb.org/t/p/w780${m.poster_path}` : '';
+          document.getElementById('backdropInput').value = m.backdrop_path ? `https://image.tmdb.org/t/p/w780${m.backdrop_path}` : (m.poster_path ? `https://image.tmdb.org/t/p/w780${m.poster_path}` : '');
+          const rd = (m.release_date || m.first_air_date || '').slice(0, 10);
+          if (rd.length === 10) {
+            document.getElementById('releaseDateInput').value = rd;
+            updateReleaseBadge();
+          }
+          if (isSeries) setCategory('web_series');
+          else if (selectedOrigLang === 'gu') setCategory('gujarati');
+          else if (selectedOrigLang === 'hi') setCategory('bollywood');
+          else setCategory('hollywood');
+        };
+        box.appendChild(div);
+      });
+    }
+
+    async function loadGcoreVideos() {
+      const wrap = document.getElementById('gcoreList');
+      wrap.innerHTML = '<div style="font-size:12px;color:var(--muted)">Fetching Gcore library...</div>';
+      const res = await fetch('/api/gcore/videos');
+      const data = await res.json();
+      if (!res.ok) {
+        wrap.innerHTML = `<div style="font-size:12px;color:#fca5a5">${JSON.stringify(data.error || data)}</div>`;
+        return;
+      }
+      const videos = data.videos || [];
+      if (!videos.length) {
+        wrap.innerHTML = '<div style="font-size:12px;color:var(--muted)">No videos uploaded in Gcore yet. Use "+ Upload 4K Video in Gcore" above, then click Refresh!</div>';
+        return;
+      }
+      wrap.innerHTML = '';
+      videos.forEach(v => {
+        const ready = String(v.status || '').toLowerCase() === 'ready';
+        const url = v.hls_url || v.hls_cmaf_url || v.dash_url || '';
+        const item = document.createElement('div');
+        item.className = 'gcore-item ' + (ready ? 'ready' : '');
+        item.innerHTML = `<div class="title">${v.name || 'Video #' + v.id}</div><div class="meta">${ready ? 'READY • Click to use .m3u8' : 'Status: ' + v.status}</div>`;
+        item.onclick = () => {
+          if (!url) return;
+          setSourceType('r2_hls', document.querySelector('[data-src="r2_hls"]'));
+          document.getElementById('streamUrl').value = url;
+          if (!document.getElementById('titleInput').value && v.name) {
+            document.getElementById('titleInput').value = v.name;
+          }
+        };
+        wrap.appendChild(item);
+      });
+    }
+
+    async function signInSupabase() {
+      const email = document.getElementById('sbEmail').value.trim();
+      const password = document.getElementById('sbPass').value.trim();
+      const msg = document.getElementById('publishMsg');
+      const res = await fetch('/api/supabase/signin', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({email, password})
+      });
+      const data = await res.json();
+      if (data.ok) {
+        msg.className = 'msg ok';
+        msg.textContent = `Signed in as ${data.email}`;
+        loadStatus();
+      } else {
+        msg.className = 'msg err';
+        msg.textContent = `Sign-in failed: ${JSON.stringify(data.error || data)}`;
+      }
+    }
+
+    async function publishMovie() {
+      const title = document.getElementById('titleInput').value.trim();
+      const releaseDate = document.getElementById('releaseDateInput').value || todayIso();
+      const status = releaseDate > todayIso() ? 'upcoming' : 'released';
+      const primaryLang = currentCategory === 'gujarati' ? 'gu' : (currentCategory === 'bollywood' ? 'hi' : (currentCategory === 'hollywood' ? 'en' : selectedOrigLang));
+      const msg = document.getElementById('publishMsg');
+      const sqlBox = document.getElementById('rlsSqlBox');
+      sqlBox.style.display = 'none';
+
+      if (!title) {
+        msg.className = 'msg err';
+        msg.textContent = 'Please search TMDB or enter a Title.';
+        return;
+      }
+
+      const payload = {
+        tmdb_id: selectedTmdbId,
+        is_series: isSeries || currentCategory === 'web_series',
+        category: currentCategory,
+        original_language: selectedOrigLang,
+        title,
+        overview: document.getElementById('overviewInput').value.trim(),
+        poster_url: document.getElementById('posterInput').value.trim(),
+        backdrop_url: document.getElementById('backdropInput').value.trim(),
+        rating: selectedRating,
+        runtime_minutes: selectedRuntime,
+        release_at: new Date(releaseDate + 'T00:00:00Z').toISOString(),
+        status,
+        source_type: currentSourceType,
+        stream_url: document.getElementById('streamUrl').value.trim(),
+        hindi_dub_url: document.getElementById('hindiDubUrl').value.trim(),
+        youtube_video_id: document.getElementById('youtubeId').value.trim(),
+        quality: document.getElementById('qualitySelect').value,
+        is_downloadable: document.getElementById('downloadableSelect').value === 'true',
+        primary_lang: primaryLang
+      };
+
+      const res = await fetch('/api/supabase/publish', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (data.ok) {
+        msg.className = 'msg ok';
+        msg.textContent = `Published "${title}" live to Supabase & CineAura app!`;
+        loadPublishedTitles();
+      } else {
+        msg.className = 'msg err';
+        msg.textContent = data.needsRlsPolicy
+          ? 'Supabase permission needed: Sign in above & run this SQL once in Supabase SQL Editor:'
+          : `Error: ${JSON.stringify(data.message || data)}`;
+        if (data.needsRlsPolicy) {
+          sqlBox.textContent = ADMIN_SQL;
+          sqlBox.style.display = 'block';
+        }
+      }
+    }
+
+    async function loadPublishedTitles() {
+      const box = document.getElementById('publishedList');
+      const res = await fetch('/api/supabase/titles');
+      const data = await res.json();
+      const rows = data.titles || (Array.isArray(data) ? data : []);
+      if (!rows.length) {
+        box.innerHTML = '<div style="font-size:12.5px;color:var(--muted)">No Supabase movies published yet. Note: make sure you ran supabase/schema.sql once!</div>';
+        return;
+      }
+      box.innerHTML = '';
+      rows.forEach(r => {
+        const div = document.createElement('div');
+        div.className = 'cat-row';
+        const srcCount = (r.video_sources || []).length;
+        div.innerHTML = `
+          <img src="${r.poster_url || ''}" alt="" />
+          <div class="info">
+            <h4>${r.title}</h4>
+            <p>${(r.category || '').toUpperCase()} • ${(r.status || '').toUpperCase()} • ${(r.release_at || '').slice(0, 10)} • ${srcCount} stream(s)</p>
+          </div>
+          <button class="btn-danger" onclick="deleteTitle('${r.id}')">Delete</button>
+        `;
+        box.appendChild(div);
+      });
+    }
+
+    async function deleteTitle(id) {
+      await fetch('/api/supabase/delete', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({id})
+      });
+      loadPublishedTitles();
+    }
+
+    document.getElementById('releaseDateInput').value = todayIso();
+    updateReleaseBadge();
+    loadStatus();
+    loadGcoreVideos();
+    loadPublishedTitles();
+  </script>
+</body>
+</html>

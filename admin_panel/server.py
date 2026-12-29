@@ -1,0 +1,361 @@
+import http.client
+import json
+import os
+import socket
+import ssl
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
+PORT = int(os.environ.get("CINEAURA_ADMIN_PORT", "8787"))
+
+_DOH_IP_CACHE = None
+_AUTH_SESSION = {"access_token": None, "email": None}
+
+
+def load_env():
+    for candidate in (
+        os.path.join(ROOT_DIR, "assets", "env.json"),
+        os.path.join(ROOT_DIR, "env.json"),
+    ):
+        if os.path.exists(candidate):
+            try:
+                with open(candidate, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                pass
+    return {}
+
+
+def resolve_tmdb_ip():
+    global _DOH_IP_CACHE
+    if _DOH_IP_CACHE:
+        return _DOH_IP_CACHE
+    try:
+        ip = socket.gethostbyname("api.themoviedb.org")
+        if ip and not ip.startswith("127.") and ip != "49.44.79.236" and ip != "0.0.0.0":
+            _DOH_IP_CACHE = ip
+            return ip
+    except Exception:
+        pass
+
+    for doh in (
+        "https://dns.google/resolve?name=api.themoviedb.org&type=A",
+        "https://cloudflare-dns.com/dns-query?name=api.themoviedb.org&type=A",
+    ):
+        try:
+            req = urllib.request.Request(doh, headers={"accept": "application/dns-json"})
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                for ans in data.get("Answer", []):
+                    if ans.get("type") == 1 and isinstance(ans.get("data"), str):
+                        _DOH_IP_CACHE = ans["data"]
+                        return _DOH_IP_CACHE
+        except Exception:
+            continue
+    return None
+
+
+def tmdb_get(path_and_query, env):
+    token = (env.get("TMDB_READ_TOKEN") or "").strip()
+    api_key = (env.get("TMDB_API_KEY") or "").strip()
+    if api_key and "api_key=" not in path_and_query:
+        sep = "&" if "?" in path_and_query else "?"
+        path_and_query = f"{path_and_query}{sep}api_key={urllib.parse.quote(api_key)}"
+
+    resolved_ip = resolve_tmdb_ip() or "api.themoviedb.org"
+    ctx = ssl.create_default_context()
+    raw_sock = socket.create_connection((resolved_ip, 443), timeout=10)
+    tls_sock = ctx.wrap_socket(raw_sock, server_hostname="api.themoviedb.org")
+    conn = http.client.HTTPSConnection("api.themoviedb.org", 443, timeout=10)
+    conn.sock = tls_sock
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    conn.request("GET", f"/3{path_and_query}", headers=headers)
+    resp = conn.getresponse()
+    body = resp.read().decode("utf-8")
+    conn.close()
+    return resp.status, json.loads(body)
+
+
+def http_json(url, method="GET", headers=None, payload=None):
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req_headers = {"Accept": "application/json", **(headers or {})}
+    if data is not None and "Content-Type" not in req_headers:
+        req_headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            raw = resp.read().decode("utf-8")
+            return resp.status, (json.loads(raw) if raw else None)
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(raw) if raw else {"message": str(e)}
+        except Exception:
+            parsed = {"message": raw or str(e)}
+        return e.code, parsed
+
+
+class AdminHandler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        return
+
+    def _send_json(self, status, data):
+        body = json.dumps(data).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+        return json.loads(raw or "{}")
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        env = load_env()
+
+        if parsed.path in ("/", "/index.html"):
+            with open(HTML_PATH, "rb") as f:
+                content = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+            return
+
+        if parsed.path == "/api/status":
+            self._send_json(
+                200,
+                {
+                    "tmdbReady": bool(env.get("TMDB_API_KEY") or env.get("TMDB_READ_TOKEN")),
+                    "gcoreReady": bool(env.get("GCORE_API_KEY")),
+                    "supabaseReady": bool(env.get("SUPABASE_URL") and env.get("SUPABASE_ANON_KEY")),
+                    "supabaseUrl": env.get("SUPABASE_URL", ""),
+                    "r2PublicBaseUrl": env.get("R2_PUBLIC_BASE_URL", ""),
+                    "signedInEmail": _AUTH_SESSION.get("email"),
+                },
+            )
+            return
+
+        if parsed.path == "/api/gcore/videos":
+            gcore_key = (env.get("GCORE_API_KEY") or "").strip()
+            if not gcore_key:
+                self._send_json(400, {"error": "GCORE_API_KEY missing in assets/env.json"})
+                return
+            status, data = http_json(
+                "https://api.gcore.com/streaming/videos",
+                headers={"Authorization": f"APIKey {gcore_key}"},
+            )
+            if status >= 400:
+                self._send_json(status, {"error": data})
+                return
+            items = data if isinstance(data, list) else data.get("results", [])
+            hydrated = []
+            for v in items:
+                if (
+                    isinstance(v, dict)
+                    and str(v.get("status", "")).lower() == "ready"
+                    and not v.get("hls_url")
+                    and not v.get("hls_cmaf_url")
+                    and v.get("id")
+                ):
+                    st2, detail = http_json(
+                        f"https://api.gcore.com/streaming/videos/{v['id']}",
+                        headers={"Authorization": f"APIKey {gcore_key}"},
+                    )
+                    hydrated.append(detail if st2 < 400 and isinstance(detail, dict) else v)
+                else:
+                    hydrated.append(v)
+            self._send_json(200, {"videos": hydrated})
+            return
+
+        if parsed.path == "/api/tmdb/search":
+            qs = urllib.parse.parse_qs(parsed.query)
+            q = (qs.get("q") or [""])[0].strip()
+            kind = "tv" if (qs.get("type") or ["movie"])[0] == "tv" else "movie"
+            if not q:
+                self._send_json(200, {"results": []})
+                return
+            try:
+                if q.isdigit():
+                    status, data = tmdb_get(f"/{kind}/{q}", env)
+                    results = [data] if status < 400 and isinstance(data, dict) else []
+                else:
+                    status, data = tmdb_get(
+                        f"/search/{kind}?query={urllib.parse.quote(q)}&include_adult=false",
+                        env,
+                    )
+                    results = (data.get("results") or [])[:10] if status < 400 else []
+                self._send_json(200, {"results": results, "type": kind})
+            except Exception as e:
+                self._send_json(502, {"error": f"TMDB fetch error: {e}"})
+            return
+
+        if parsed.path == "/api/supabase/titles":
+            sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
+            sb_key = env.get("SUPABASE_ANON_KEY") or ""
+            if not sb_url or not sb_key:
+                self._send_json(400, {"error": "Supabase not configured"})
+                return
+            bearer = _AUTH_SESSION.get("access_token") or sb_key
+            headers = {"apikey": sb_key}
+            if not sb_key.startswith("sb_publishable_") or _AUTH_SESSION.get("access_token"):
+                headers["Authorization"] = f"Bearer {bearer}"
+            status, data = http_json(
+                f"{sb_url}/rest/v1/titles?select=*,video_sources(*)&order=release_at.desc&limit=40",
+                headers=headers,
+            )
+            self._send_json(status, data if isinstance(data, dict) else {"titles": data})
+            return
+
+        self._send_json(404, {"error": "Not found"})
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        env = load_env()
+        body = self._read_json()
+
+        if parsed.path == "/api/supabase/signin":
+            sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
+            sb_key = env.get("SUPABASE_ANON_KEY") or ""
+            status, data = http_json(
+                f"{sb_url}/auth/v1/token?grant_type=password",
+                method="POST",
+                headers={"apikey": sb_key},
+                payload={"email": body.get("email", ""), "password": body.get("password", "")},
+            )
+            if status < 400 and isinstance(data, dict) and data.get("access_token"):
+                _AUTH_SESSION["access_token"] = data["access_token"]
+                _AUTH_SESSION["email"] = (data.get("user") or {}).get("email") or body.get("email")
+                self._send_json(200, {"ok": True, "email": _AUTH_SESSION["email"]})
+            else:
+                self._send_json(status, {"ok": False, "error": data})
+            return
+
+        if parsed.path == "/api/supabase/publish":
+            sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
+            sb_key = env.get("SUPABASE_ANON_KEY") or ""
+            if not sb_url or not sb_key:
+                self._send_json(400, {"ok": False, "message": "Supabase missing in assets/env.json"})
+                return
+
+            headers = {
+                "apikey": sb_key,
+                "Prefer": "resolution=merge-duplicates,return=representation",
+            }
+            if _AUTH_SESSION.get("access_token"):
+                headers["Authorization"] = f"Bearer {_AUTH_SESSION['access_token']}"
+            elif not sb_key.startswith("sb_publishable_"):
+                headers["Authorization"] = f"Bearer {sb_key}"
+
+            tmdb_id = body.get("tmdb_id")
+            title_payload = {
+                "media_type": "series" if body.get("is_series") else "movie",
+                "category": body.get("category", "hollywood"),
+                "original_language": body.get("original_language", "en"),
+                "title": (body.get("title") or "").strip(),
+                "tagline": body.get("tagline") or "4K Studio Stream",
+                "overview": (body.get("overview") or "").strip(),
+                "poster_url": (body.get("poster_url") or "").strip(),
+                "backdrop_url": (body.get("backdrop_url") or "").strip(),
+                "rating": float(body.get("rating") or 8.0),
+                "runtime_minutes": int(body.get("runtime_minutes") or 120),
+                "release_at": body.get("release_at"),
+                "status": body.get("status", "released"),
+            }
+            if tmdb_id:
+                title_payload["tmdb_id"] = int(tmdb_id)
+
+            endpoint = f"{sb_url}/rest/v1/titles"
+            if tmdb_id:
+                endpoint += "?on_conflict=tmdb_id"
+
+            st1, res1 = http_json(endpoint, method="POST", headers=headers, payload=title_payload)
+            if st1 >= 400 or not res1:
+                msg = str(res1)
+                needs_rls = st1 in (401, 403) or "42501" in msg or "policy" in msg.lower() or "permission" in msg.lower()
+                self._send_json(
+                    st1 if st1 >= 400 else 500,
+                    {"ok": False, "needsRlsPolicy": needs_rls, "message": res1},
+                )
+                return
+
+            title_row = res1[0] if isinstance(res1, list) else res1
+            title_id = title_row["id"]
+
+            sources = [
+                {
+                    "title_id": title_id,
+                    "source_type": body.get("source_type", "r2_hls"),
+                    "stream_url": (body.get("stream_url") or "").strip(),
+                    "quality": body.get("quality", "4K"),
+                    "file_size_mb": int(body.get("file_size_mb") or 1800),
+                    "is_downloadable": bool(body.get("is_downloadable", False)),
+                    "audio_languages": [body.get("primary_lang", "en")],
+                }
+            ]
+            if body.get("youtube_video_id"):
+                sources[0]["youtube_video_id"] = body["youtube_video_id"].strip()
+
+            if body.get("hindi_dub_url"):
+                sources.append(
+                    {
+                        "title_id": title_id,
+                        "source_type": body.get("source_type", "r2_hls"),
+                        "stream_url": body["hindi_dub_url"].strip(),
+                        "quality": body.get("quality", "4K"),
+                        "file_size_mb": int(body.get("file_size_mb") or 1800),
+                        "is_downloadable": bool(body.get("is_downloadable", False)),
+                        "audio_languages": ["hi"],
+                    }
+                )
+
+            st2, res2 = http_json(
+                f"{sb_url}/rest/v1/video_sources",
+                method="POST",
+                headers={**headers, "Prefer": "return=representation"},
+                payload=sources,
+            )
+            if st2 >= 400:
+                msg = str(res2)
+                needs_rls = st2 in (401, 403) or "42501" in msg or "policy" in msg.lower()
+                self._send_json(st2, {"ok": False, "needsRlsPolicy": needs_rls, "message": res2})
+                return
+
+            self._send_json(200, {"ok": True, "title_id": title_id})
+            return
+
+        if parsed.path == "/api/supabase/delete":
+            sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
+            sb_key = env.get("SUPABASE_ANON_KEY") or ""
+            tid = body.get("id", "")
+            headers = {"apikey": sb_key}
+            if _AUTH_SESSION.get("access_token"):
+                headers["Authorization"] = f"Bearer {_AUTH_SESSION['access_token']}"
+            elif not sb_key.startswith("sb_publishable_"):
+                headers["Authorization"] = f"Bearer {sb_key}"
+            st, res = http_json(
+                f"{sb_url}/rest/v1/titles?id=eq.{urllib.parse.quote(str(tid))}",
+                method="DELETE",
+                headers=headers,
+            )
+            self._send_json(200 if st < 400 else st, {"ok": st < 400, "detail": res})
+            return
+
+        self._send_json(404, {"error": "Not found"})
+
+
+if __name__ == "__main__":
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), AdminHandler)
+    print(f"CineAura Browser Admin Panel running at http://127.0.0.1:{PORT}")
+    server.serve_forever()

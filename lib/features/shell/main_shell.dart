@@ -42,10 +42,8 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
-  Future<void> _loadCatalog({bool forceRefresh = false}) async {
-    final items = await CatalogService.instance.loadCatalog(
-      forceRefresh: forceRefresh,
-    );
+  Future<void> _loadCatalog() async {
+    final items = await CatalogService.instance.loadCatalog();
     if (!mounted) return;
     setState(() {
       _catalog = items;
@@ -170,7 +168,6 @@ class _MainShellState extends State<MainShell> {
                 catalog: _catalog,
                 onPlayOffline: _playOfflineItem,
                 onOpenDetail: _openDetail,
-                onRefreshCatalog: () => _loadCatalog(forceRefresh: true),
               ),
             ],
           ),

@@ -21,7 +21,6 @@ class AppConfig {
   static const String _envGcoreApiKey = String.fromEnvironment('GCORE_API_KEY');
   static const String _envR2PublicBaseUrl =
       String.fromEnvironment('R2_PUBLIC_BASE_URL');
-  static const String _envAdminPin = String.fromEnvironment('ADMIN_PIN');
 
   static String _fileTmdbApiKey = '';
   static String _fileTmdbReadToken = '';
@@ -29,7 +28,6 @@ class AppConfig {
   static String _fileSupabaseAnonKey = '';
   static String _fileGcoreApiKey = '';
   static String _fileR2PublicBaseUrl = '';
-  static String _fileAdminPin = '';
 
   static String get tmdbApiKey =>
       _envTmdbApiKey.isNotEmpty ? _envTmdbApiKey : _fileTmdbApiKey;
@@ -47,10 +45,6 @@ class AppConfig {
       _envR2PublicBaseUrl.isNotEmpty
           ? _envR2PublicBaseUrl
           : _fileR2PublicBaseUrl;
-  static String get adminPin {
-    final pin = _envAdminPin.isNotEmpty ? _envAdminPin : _fileAdminPin;
-    return pin.isNotEmpty ? pin : '2026';
-  }
 
   static const String tmdbBaseUrl = 'https://api.themoviedb.org/3';
   static const String tmdbImageBase = 'https://image.tmdb.org/t/p/w780';
@@ -73,7 +67,6 @@ class AppConfig {
       _fileGcoreApiKey = (map['GCORE_API_KEY'] as String? ?? '').trim();
       _fileR2PublicBaseUrl =
           (map['R2_PUBLIC_BASE_URL'] as String? ?? '').trim();
-      _fileAdminPin = (map['ADMIN_PIN'] as String? ?? '').trim();
     } catch (_) {
       // Optional local asset; ignore cleanly in tests or clean clones.
     }

@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../core/config/app_config.dart';
 import '../../core/services/download_vault_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
 import '../../widgets/poster_image.dart';
-import '../admin/admin_studio_screen.dart';
 
 /// My Vault: Encrypted In-App Offline Downloads, Storage Meter, Watchlist,
 /// and Kinetic Monthly Watch Story cards.
@@ -16,14 +14,12 @@ class VaultScreen extends StatefulWidget {
     required this.catalog,
     required this.onPlayOffline,
     required this.onOpenDetail,
-    this.onRefreshCatalog,
   });
 
   final List<MediaTitle> catalog;
   final Future<void> Function(VaultDownloadItem item, MediaTitle? title)
       onPlayOffline;
   final ValueChanged<MediaTitle> onOpenDetail;
-  final Future<void> Function()? onRefreshCatalog;
 
   @override
   State<VaultScreen> createState() => _VaultScreenState();
@@ -31,76 +27,6 @@ class VaultScreen extends StatefulWidget {
 
 class _VaultScreenState extends State<VaultScreen> {
   int _storyIndex = 0;
-
-  Future<void> _openAdminStudio(BuildContext context) async {
-    final pinCtrl = TextEditingController();
-    final unlocked = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: CineAuraTheme.smokedCharcoal,
-        title: const Text(
-          'Unlock CineAura Studio',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Enter Admin PIN to manage Gcore/R2 streams & publish movies.',
-              style: TextStyle(fontSize: 12.5, color: Color(0xFF9CA3AF)),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: pinCtrl,
-              keyboardType: TextInputType.number,
-              obscureText: true,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                hintText: 'Admin PIN (default: 2026)',
-                hintStyle: const TextStyle(color: Color(0xFF6B7280)),
-                filled: true,
-                fillColor: Colors.white.withValues(alpha: 0.06),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: CineAuraTheme.primaryViolet,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(
-              pinCtrl.text.trim() == AppConfig.adminPin,
-            ),
-            child: const Text('Open Studio'),
-          ),
-        ],
-      ),
-    );
-    pinCtrl.dispose();
-    if (unlocked != true || !context.mounted) return;
-
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => AdminStudioScreen(
-          onCatalogPublished: () async {
-            if (widget.onRefreshCatalog != null) {
-              await widget.onRefreshCatalog!();
-            }
-          },
-        ),
-      ),
-    );
-  }
 
   List<({String badge, String value, String unit, String sub})> _buildLiveStories(
     DownloadVaultService vault,
@@ -171,42 +97,6 @@ class _VaultScreenState extends State<VaultScreen> {
                   ),
                 ),
                 const Spacer(),
-                GestureDetector(
-                  onTap: () => _openAdminStudio(context),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: CineAuraTheme.accentAmber.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(99),
-                      border: Border.all(
-                        color: CineAuraTheme.accentAmber.withValues(alpha: 0.55),
-                      ),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.admin_panel_settings_rounded,
-                          size: 13,
-                          color: CineAuraTheme.goldHighlight,
-                        ),
-                        SizedBox(width: 4),
-                        Text(
-                          'Studio',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: CineAuraTheme.goldHighlight,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -229,7 +119,7 @@ class _VaultScreenState extends State<VaultScreen> {
                       ),
                       SizedBox(width: 5),
                       Text(
-                        'Encrypted',
+                        'Encrypted In-App Only',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
