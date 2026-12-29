@@ -396,6 +396,16 @@ class _DetailScreenState extends State<DetailScreen> {
                           if (added) {
                             CatalogService.instance
                                 .incrementUploadRequest(widget.title);
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Priority 4K upload request recorded!',
+                                  ),
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                            }
                           }
                         },
                       ),
@@ -413,11 +423,16 @@ class _DetailScreenState extends State<DetailScreen> {
                               child: Container(
                                 height: 48,
                                 decoration: BoxDecoration(
-                                  gradient: CineAuraTheme.primaryCtaGradient,
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      CineAuraTheme.goldHighlight,
+                                      CineAuraTheme.accentAmber,
+                                    ],
+                                  ),
                                   borderRadius: BorderRadius.circular(99),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: widget.title.ambientColor
+                                      color: CineAuraTheme.accentAmber
                                           .withValues(alpha: 0.42),
                                       blurRadius: 22,
                                     ),
@@ -463,21 +478,35 @@ class _DetailScreenState extends State<DetailScreen> {
                             child: GestureDetector(
                               onTap: () {
                                 HapticFeedback.selectionClick();
+                                final willReserve = !alerted;
                                 prefs.toggleReleaseAlert(widget.title.id);
+                                if (willReserve) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'VIP Pass Reserved! Tear your Golden Ticket when 4K goes live.',
+                                      ),
+                                      duration: Duration(seconds: 2),
+                                    ),
+                                  );
+                                }
                               },
                               child: Container(
                                 height: 48,
                                 decoration: BoxDecoration(
                                   color: alerted
-                                      ? CineAuraTheme.accentAmber.withValues(
-                                          alpha: 0.22,
+                                      ? CineAuraTheme.primaryViolet.withValues(
+                                          alpha: 0.24,
                                         )
-                                      : Colors.white.withValues(alpha: 0.1),
+                                      : CineAuraTheme.primaryViolet.withValues(
+                                          alpha: 0.1,
+                                        ),
                                   borderRadius: BorderRadius.circular(99),
                                   border: Border.all(
                                     color: alerted
                                         ? CineAuraTheme.goldHighlight
-                                        : Colors.white.withValues(alpha: 0.2),
+                                        : CineAuraTheme.primaryViolet
+                                            .withValues(alpha: 0.65),
                                   ),
                                 ),
                                 child: Row(
@@ -524,11 +553,16 @@ class _DetailScreenState extends State<DetailScreen> {
                               child: Container(
                                 height: 48,
                                 decoration: BoxDecoration(
-                                  gradient: CineAuraTheme.primaryCtaGradient,
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      CineAuraTheme.goldHighlight,
+                                      CineAuraTheme.accentAmber,
+                                    ],
+                                  ),
                                   borderRadius: BorderRadius.circular(99),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: widget.title.ambientColor
+                                      color: CineAuraTheme.accentAmber
                                           .withValues(alpha: 0.42),
                                       blurRadius: 22,
                                     ),

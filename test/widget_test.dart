@@ -302,7 +302,8 @@ void main() {
       expect(find.text('Listed ✓'), findsOneWidget);
       expect(find.text('Trailer Live ✓'), findsOneWidget);
       expect(find.text('4K Soon ⏳'), findsOneWidget);
-      expect(find.text('41 Waiting'), findsOneWidget);
+      expect(find.text('41 Fans Waiting'), findsOneWidget);
+      expect(find.text('DAYS'), findsOneWidget);
       expect(find.textContaining('Request Priority 4K'), findsOneWidget);
 
       final liveTitle = MediaTitle(
