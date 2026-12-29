@@ -120,6 +120,7 @@ class MediaTitle {
     this.fileSizeMb = 450,
     this.releaseCountdownLabel = '',
     this.releaseDate,
+    this.tmdbId,
     this.trailerYoutubeKey,
     this.youtubeFullVideoId,
     this.audioTracks = const [],
@@ -150,6 +151,7 @@ class MediaTitle {
   final int fileSizeMb;
   final String releaseCountdownLabel;
   final DateTime? releaseDate;
+  final int? tmdbId;
   final String? trailerYoutubeKey;
   final String? youtubeFullVideoId;
   final List<AudioTrackSource> audioTracks;

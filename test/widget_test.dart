@@ -224,4 +224,35 @@ void main() {
     expect(farTitle.formattedReleaseDate, equals('12 FEB ${futureFar.year}'));
     expect(farTitle.releaseMonthBucket, equals('FEB ${futureFar.year}'));
   });
+
+  test('Supabase-uploaded MediaTitle retains tmdbId and HLS sourceType', () {
+    const uploaded = MediaTitle(
+      id: 'sb_uuid_123',
+      tmdbId: 550,
+      title: 'FIGHT CLUB',
+      tagline: 'Mischief. Mayhem. Soap.',
+      overview: 'Overview',
+      category: MediaCategory.hollywood,
+      languageLabel: 'Hindi Dubbed • English',
+      releaseYear: 1999,
+      rating: 8.4,
+      runtimeMinutes: 139,
+      posterUrl: 'https://image.tmdb.org/t/p/w780/poster.jpg',
+      backdropUrl: 'https://image.tmdb.org/t/p/w780/backdrop.jpg',
+      ambientColor: Color(0xFF8B5CF6),
+      genres: ['Drama'],
+      streamUrl: 'https://video.gcore.live/hls/123/master.m3u8',
+      sourceType: VideoSourceType.directHls,
+      cast: [
+        CastMember(
+          name: 'Brad Pitt',
+          character: 'Tyler Durden',
+          profileUrl: 'https://image.tmdb.org/t/p/w185/brad.jpg',
+        ),
+      ],
+    );
+    expect(uploaded.tmdbId, equals(550));
+    expect(uploaded.sourceType, equals(VideoSourceType.directHls));
+    expect(uploaded.cast.first.profileUrl, contains('w185'));
+  });
 }

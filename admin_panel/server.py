@@ -260,6 +260,55 @@ class AdminHandler(BaseHTTPRequestHandler):
                 self._send_json(502, {"error": f"TMDB fetch error: {e}"})
             return
 
+        if parsed.path == "/api/tmdb/details":
+            qs = urllib.parse.parse_qs(parsed.query)
+            tid = (qs.get("id") or [""])[0].strip()
+            kind = "tv" if (qs.get("type") or ["movie"])[0] == "tv" else "movie"
+            if not tid.isdigit():
+                self._send_json(400, {"error": "Invalid TMDB id"})
+                return
+            try:
+                status, data = tmdb_get(
+                    f"/{kind}/{tid}?append_to_response=credits,videos", env
+                )
+                if status >= 400 or not isinstance(data, dict):
+                    self._send_json(status, {"error": data})
+                    return
+                raw_cast = (data.get("credits") or {}).get("cast") or []
+                cast = []
+                for c in raw_cast[:12]:
+                    prof = c.get("profile_path")
+                    cast.append(
+                        {
+                            "name": c.get("name") or "Actor",
+                            "character": c.get("character") or "Cast",
+                            "profile_url": f"https://image.tmdb.org/t/p/w185{prof}" if prof else "",
+                        }
+                    )
+                trailer_key = None
+                for v in (data.get("videos") or {}).get("results") or []:
+                    if v.get("site") == "YouTube" and v.get("key"):
+                        if trailer_key is None or str(v.get("type", "")).lower() == "trailer":
+                            trailer_key = v.get("key")
+                            if str(v.get("type", "")).lower() == "trailer":
+                                break
+                ep_runtimes = data.get("episode_run_time") or []
+                runtime = data.get("runtime") or (ep_runtimes[0] if ep_runtimes else (45 if kind == "tv" else 130))
+                genres = [g.get("name") for g in (data.get("genres") or []) if g.get("name")]
+                self._send_json(
+                    200,
+                    {
+                        "runtime": int(runtime or 130),
+                        "tagline": (data.get("tagline") or "").strip(),
+                        "genres": genres,
+                        "trailer_yt_key": trailer_key or "",
+                        "cast": cast,
+                    },
+                )
+            except Exception as e:
+                self._send_json(502, {"error": f"TMDB details error: {e}"})
+            return
+
         if parsed.path == "/api/supabase/titles":
             sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
             sb_key = env.get("SUPABASE_ANON_KEY") or ""
@@ -358,11 +407,14 @@ class AdminHandler(BaseHTTPRequestHandler):
                 "overview": (body.get("overview") or "").strip(),
                 "poster_url": (body.get("poster_url") or "").strip(),
                 "backdrop_url": (body.get("backdrop_url") or "").strip(),
+                "genres": body.get("genres") or [],
                 "rating": float(body.get("rating") or 8.0),
                 "runtime_minutes": int(body.get("runtime_minutes") or 120),
                 "release_at": body.get("release_at"),
                 "status": body.get("status", "released"),
             }
+            if body.get("trailer_yt_key"):
+                title_payload["trailer_yt_key"] = body["trailer_yt_key"].strip()
             if tmdb_id:
                 title_payload["tmdb_id"] = int(tmdb_id)
 
@@ -382,6 +434,13 @@ class AdminHandler(BaseHTTPRequestHandler):
 
             title_row = res1[0] if isinstance(res1, list) else res1
             title_id = title_row["id"]
+
+            if tmdb_id:
+                http_json(
+                    f"{sb_url}/rest/v1/video_sources?title_id=eq.{urllib.parse.quote(str(title_id))}",
+                    method="DELETE",
+                    headers=headers,
+                )
 
             sources = [
                 {

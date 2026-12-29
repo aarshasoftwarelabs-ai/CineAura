@@ -216,7 +216,12 @@ class CatalogService {
       for (final list in liveResults) {
         if (i < list.length) {
           final item = list[i];
-          if (!combined.any((existing) => existing.id == item.id)) {
+          final duplicate = combined.any(
+            (existing) =>
+                existing.id == item.id ||
+                (item.tmdbId != null && existing.tmdbId == item.tmdbId),
+          );
+          if (!duplicate) {
             combined.add(item);
           }
         }
@@ -238,15 +243,10 @@ class CatalogService {
   final Map<String, String?> _trailerCache = {};
   final Map<String, List<CastMember>> _castCache = {};
 
-  /// Fetches both Actors/Cast and Official YouTube Trailer in one TMDB call.
+  /// Fetches real Actors/Cast (with profile photos) and Official YouTube Trailer
+  /// from TMDB for any title (TMDB discovery, Supabase published, or Gcore upload).
   Future<({List<CastMember> cast, String? trailerKey})>
       fetchTmdbDetailsAndCast(MediaTitle title) async {
-    if (!title.id.startsWith('tmdb_')) {
-      return (
-        cast: title.cast.isNotEmpty ? title.cast : _fallbackCastFor(title),
-        trailerKey: title.trailerYoutubeKey,
-      );
-    }
     if (_castCache.containsKey(title.id)) {
       return (
         cast: _castCache[title.id]!,
@@ -254,18 +254,53 @@ class CatalogService {
       );
     }
     if (!AppConfig.hasTmdb) {
-      return (cast: _fallbackCastFor(title), trailerKey: title.trailerYoutubeKey);
+      return (
+        cast: title.cast.isNotEmpty ? title.cast : _fallbackCastFor(title),
+        trailerKey: title.trailerYoutubeKey,
+      );
     }
 
-    final parts = title.id.split('_');
-    if (parts.length < 3) {
-      return (cast: _fallbackCastFor(title), trailerKey: null);
+    String kind = title.isSeries ? 'tv' : 'movie';
+    String? numericId;
+    if (title.id.startsWith('tmdb_')) {
+      final parts = title.id.split('_');
+      if (parts.length >= 3) {
+        kind = parts[1] == 'tv' ? 'tv' : 'movie';
+        numericId = parts[2];
+      }
+    } else if (title.tmdbId != null && title.tmdbId! > 0) {
+      numericId = '${title.tmdbId}';
     }
-    final kind = parts[1] == 'tv' ? 'tv' : 'movie';
-    final numericId = parts[2];
 
     try {
       final client = await _getTmdbClient();
+      if (numericId == null) {
+        final searchResp = await client.get<Map<String, dynamic>>(
+          '${AppConfig.tmdbBaseUrl}/search/$kind',
+          queryParameters: {
+            if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
+            'query': title.title,
+            'include_adult': false,
+          },
+        );
+        final results =
+            (searchResp.data?['results'] as List<dynamic>?) ?? const [];
+        if (results.isNotEmpty) {
+          final first = results.first as Map<String, dynamic>;
+          final foundId = (first['id'] as num?)?.toInt();
+          if (foundId != null && foundId > 0) {
+            numericId = '$foundId';
+          }
+        }
+      }
+
+      if (numericId == null) {
+        return (
+          cast: title.cast.isNotEmpty ? title.cast : _fallbackCastFor(title),
+          trailerKey: title.trailerYoutubeKey,
+        );
+      }
+
       final resp = await client.get<Map<String, dynamic>>(
         '${AppConfig.tmdbBaseUrl}/$kind/$numericId',
         queryParameters: {
@@ -547,6 +582,7 @@ class CatalogService {
         String primaryStream = _sampleStreams[1];
         String? primaryYtId;
         var downloadable = true;
+        var isHls = false;
 
         for (final sRaw in rawSources) {
           final s = sRaw as Map<String, dynamic>;
@@ -555,6 +591,9 @@ class CatalogService {
           final ytId = s['youtube_video_id'] as String?;
           final langs = (s['audio_languages'] as List<dynamic>?) ?? const ['en'];
           downloadable = (s['is_downloadable'] as bool?) ?? (sType != 'youtube_official');
+          if (sType == 'r2_hls' || sUrl.toLowerCase().contains('.m3u8')) {
+            isHls = true;
+          }
           if (sUrl.isNotEmpty) primaryStream = sUrl;
           if (ytId != null && ytId.isNotEmpty) primaryYtId ??= ytId;
 
@@ -619,7 +658,8 @@ class CatalogService {
           streamUrl: primaryStream,
           sourceType: primaryYtId != null
               ? VideoSourceType.officialStream
-              : VideoSourceType.directMp4,
+              : (isHls ? VideoSourceType.directHls : VideoSourceType.directMp4),
+          tmdbId: (r['tmdb_id'] as num?)?.toInt(),
           youtubeFullVideoId: primaryYtId,
           trailerYoutubeKey: r['trailer_yt_key'] as String?,
           audioTracks: filteredTracks,
@@ -708,6 +748,7 @@ class CatalogService {
 
         return MediaTitle(
           id: 'tmdb_${isSeries ? 'tv' : 'mv'}_${m['id']}',
+          tmdbId: (m['id'] as num?)?.toInt(),
           title: rawTitle.toUpperCase(),
           tagline: computedUpcoming
               ? 'Coming Soon • Mark Your Calendar'

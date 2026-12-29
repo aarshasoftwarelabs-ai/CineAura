@@ -108,6 +108,11 @@
     .tmdb-card.selected { border: 2px solid var(--gold); }
     .tmdb-card img { width: 104px; height: 136px; object-fit: cover; display: block; background: #1f2937; }
     .tmdb-card .tname { padding: 6px; font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cast-strip { display: flex; gap: 10px; overflow-x: auto; padding: 8px 2px 4px; }
+    .cast-card { flex: 0 0 78px; text-align: center; }
+    .cast-card img { width: 54px; height: 54px; border-radius: 50%; object-fit: cover; background: #1f2937; border: 1px solid rgba(255,255,255,0.16); }
+    .cast-card .cname { font-size: 11px; font-weight: 700; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cast-card .crole { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .gcore-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
     .gcore-item {
       padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.05);
@@ -194,6 +199,10 @@
             <button class="btn-primary" onclick="searchTmdb()">Search</button>
           </div>
           <div id="tmdbResults" class="tmdb-strip"></div>
+          <div id="castPreviewWrap" style="display:none;margin-top:10px">
+            <label style="margin-top:4px">Real Cast &amp; Actors Preview (Auto-Synced to App)</label>
+            <div id="castPreview" class="cast-strip"></div>
+          </div>
         </div>
 
         <!-- 2. Video Source (Gcore + R2 + MP4 + YouTube) -->
@@ -331,6 +340,9 @@
     let selectedOrigLang = 'en';
     let selectedRating = 8.2;
     let selectedRuntime = 130;
+    let selectedTagline = '';
+    let selectedGenres = [];
+    let selectedTrailerKey = '';
     let currentCategory = 'hollywood';
     let currentSourceType = 'r2_hls';
     let isSignedIn = false;
@@ -471,9 +483,41 @@
           else if (selectedOrigLang === 'gu') setCategory('gujarati');
           else if (selectedOrigLang === 'hi') setCategory('bollywood');
           else setCategory('hollywood');
+          loadTmdbDetails(m.id);
         };
         box.appendChild(div);
       });
+    }
+
+    async function loadTmdbDetails(tmdbId) {
+      const wrap = document.getElementById('castPreviewWrap');
+      const strip = document.getElementById('castPreview');
+      wrap.style.display = 'block';
+      strip.innerHTML = '<div style="font-size:12px;color:var(--muted)">Loading real actors, photos & trailer...</div>';
+      try {
+        const res = await fetch(`/api/tmdb/details?id=${encodeURIComponent(tmdbId)}&type=${isSeries ? 'tv' : 'movie'}`);
+        const d = await res.json();
+        if (!res.ok) { wrap.style.display = 'none'; return; }
+        selectedRuntime = d.runtime || selectedRuntime;
+        selectedTagline = d.tagline || '';
+        selectedGenres = d.genres || [];
+        selectedTrailerKey = d.trailer_yt_key || '';
+        const cast = d.cast || [];
+        if (!cast.length) {
+          strip.innerHTML = '<div style="font-size:12px;color:var(--muted)">No TMDB cast listed yet.</div>';
+          return;
+        }
+        strip.innerHTML = '';
+        cast.forEach(c => {
+          const el = document.createElement('div');
+          el.className = 'cast-card';
+          const img = c.profile_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="54" height="54"><rect width="54" height="54" fill="%231f2937"/></svg>';
+          el.innerHTML = `<img src="${img}" alt="" /><div class="cname">${c.name}</div><div class="crole">${c.character}</div>`;
+          strip.appendChild(el);
+        });
+      } catch (_) {
+        wrap.style.display = 'none';
+      }
     }
 
     async function loadGcoreVideos() {
@@ -507,6 +551,37 @@
         };
         wrap.appendChild(item);
       });
+    }
+
+    async function loadTmdbDetails(tmdbId) {
+      const wrap = document.getElementById('castPreviewWrap');
+      const strip = document.getElementById('castPreview');
+      wrap.style.display = 'block';
+      strip.innerHTML = '<div style="font-size:12px;color:var(--muted)">Loading real actors, photos & trailer...</div>';
+      try {
+        const res = await fetch(`/api/tmdb/details?id=${encodeURIComponent(tmdbId)}&type=${isSeries ? 'tv' : 'movie'}`);
+        const d = await res.json();
+        if (!res.ok) { wrap.style.display = 'none'; return; }
+        selectedRuntime = d.runtime || selectedRuntime;
+        selectedTagline = d.tagline || '';
+        selectedGenres = d.genres || [];
+        selectedTrailerKey = d.trailer_yt_key || '';
+        const cast = d.cast || [];
+        if (!cast.length) {
+          strip.innerHTML = '<div style="font-size:12px;color:var(--muted)">No TMDB cast listed yet.</div>';
+          return;
+        }
+        strip.innerHTML = '';
+        cast.forEach(c => {
+          const el = document.createElement('div');
+          el.className = 'cast-card';
+          const img = c.profile_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="54" height="54"><rect width="54" height="54" fill="%231f2937"/></svg>';
+          el.innerHTML = `<img src="${img}" alt="" /><div class="cname">${c.name}</div><div class="crole">${c.character}</div>`;
+          strip.appendChild(el);
+        });
+      } catch (_) {
+        wrap.style.display = 'none';
+      }
     }
 
     async function signInSupabase(silent = false) {
@@ -565,6 +640,9 @@
         category: currentCategory,
         original_language: selectedOrigLang,
         title,
+        tagline: selectedTagline || undefined,
+        genres: selectedGenres,
+        trailer_yt_key: selectedTrailerKey || undefined,
         overview: document.getElementById('overviewInput').value.trim(),
         poster_url: document.getElementById('posterInput').value.trim(),
         backdrop_url: document.getElementById('backdropInput').value.trim(),
@@ -627,6 +705,37 @@
         `;
         box.appendChild(div);
       });
+    }
+
+    async function loadTmdbDetails(tmdbId) {
+      const wrap = document.getElementById('castPreviewWrap');
+      const strip = document.getElementById('castPreview');
+      wrap.style.display = 'block';
+      strip.innerHTML = '<div style="font-size:12px;color:var(--muted)">Loading real actors, photos & trailer...</div>';
+      try {
+        const res = await fetch(`/api/tmdb/details?id=${encodeURIComponent(tmdbId)}&type=${isSeries ? 'tv' : 'movie'}`);
+        const d = await res.json();
+        if (!res.ok) { wrap.style.display = 'none'; return; }
+        selectedRuntime = d.runtime || selectedRuntime;
+        selectedTagline = d.tagline || '';
+        selectedGenres = d.genres || [];
+        selectedTrailerKey = d.trailer_yt_key || '';
+        const cast = d.cast || [];
+        if (!cast.length) {
+          strip.innerHTML = '<div style="font-size:12px;color:var(--muted)">No TMDB cast listed yet.</div>';
+          return;
+        }
+        strip.innerHTML = '';
+        cast.forEach(c => {
+          const el = document.createElement('div');
+          el.className = 'cast-card';
+          const img = c.profile_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="54" height="54"><rect width="54" height="54" fill="%231f2937"/></svg>';
+          el.innerHTML = `<img src="${img}" alt="" /><div class="cname">${c.name}</div><div class="crole">${c.character}</div>`;
+          strip.appendChild(el);
+        });
+      } catch (_) {
+        wrap.style.display = 'none';
+      }
     }
 
     async function deleteTitle(id) {
