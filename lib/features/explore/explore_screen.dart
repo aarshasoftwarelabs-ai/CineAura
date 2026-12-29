@@ -112,6 +112,12 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   active: CatalogService.instance.tmdbLoadedCount > 0,
                 ),
                 _statusChip('Supabase Live', active: AppConfig.hasSupabase),
+                _statusChip(
+                  CatalogService.instance.gcoreLoadedCount > 0
+                      ? 'Gcore VOD (${CatalogService.instance.gcoreLoadedCount})'
+                      : 'Gcore VOD',
+                  active: AppConfig.hasGcore,
+                ),
               ],
             ),
             const SizedBox(height: 22),

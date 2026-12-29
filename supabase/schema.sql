@@ -136,6 +136,19 @@ grant usage on schema public to anon, authenticated;
 grant select on public.titles, public.seasons, public.episodes, public.video_sources to anon, authenticated;
 grant select, insert, update, delete on public.watch_progress, public.watchlist, public.release_alerts to authenticated;
 
+-- Admin Studio write permissions (run once in Supabase SQL Editor to publish from the app)
+drop policy if exists "Authenticated admins can write titles" on public.titles;
+create policy "Authenticated admins can write titles"
+  on public.titles for all to authenticated
+  using (true) with check (true);
+
+drop policy if exists "Authenticated admins can write video_sources" on public.video_sources;
+create policy "Authenticated admins can write video_sources"
+  on public.video_sources for all to authenticated
+  using (true) with check (true);
+
+grant insert, update, delete on public.titles, public.video_sources to authenticated;
+
 -- Example: How to attach Full Movies & Multi-Audio (Hindi Dubbed + English, or Gujarati-only)
 -- insert into public.titles (title, category, original_language, media_type, poster_url, status)
 -- values ('MY HOLLYWOOD FILM', 'hollywood', 'en', 'movie', 'https://image.tmdb.org/t/p/w780/...', 'released');

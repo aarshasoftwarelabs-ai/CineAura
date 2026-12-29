@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:movie_app/app.dart';
+import 'package:movie_app/core/services/gcore_streaming_service.dart';
 import 'package:movie_app/core/services/preferences_service.dart';
 import 'package:movie_app/core/services/vault_crypto_service.dart';
 import 'package:movie_app/models/media_title.dart';
@@ -127,9 +128,27 @@ void main() {
 
       await tester.tap(find.text('Vault'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Encrypted In-App Only'), findsOneWidget);
+      expect(find.text('Encrypted'), findsOneWidget);
+      expect(find.text('Studio'), findsOneWidget);
     },
   );
+
+  test('GcoreVideoItem parses ready HLS manifest and prefers hls_url', () {
+    final item = GcoreVideoItem.fromJson(const {
+      'id': 98765,
+      'name': 'Demo 4K Film',
+      'status': 'ready',
+      'hls_url': 'https://video.gcore.live/hls/98765/master.m3u8',
+      'hls_cmaf_url': 'https://video.gcore.live/hls-cmaf/98765/master.m3u8',
+      'duration': 7200,
+    });
+    expect(item.isReady, isTrue);
+    expect(
+      item.bestStreamUrl,
+      equals('https://video.gcore.live/hls/98765/master.m3u8'),
+    );
+    expect(item.durationSeconds, equals(7200));
+  });
 
   test('MediaTitle auto-splits Released vs Coming Soon by releaseDate', () {
     final now = DateTime.now();
