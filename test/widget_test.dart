@@ -342,7 +342,7 @@ void main() {
     },
   );
 
-  test('cleanSearchTitle strips extensions and dubbing tags for TMDB artwork lookup', () {
+  test('cleanSearchTitle and splitTitleAndYear handle scene release filenames', () {
     expect(
       CatalogService.cleanSearchTitle('Aaram_Hindi_Dubbed.mkv'),
       equals('Aaram'),
@@ -351,5 +351,18 @@ void main() {
       CatalogService.cleanSearchTitle('Dune.Part.Three.2160p.4K.WEB-DL.mp4'),
       equals('Dune Part Three'),
     );
+    const sceneName =
+        'Melcow.Pondicherry.2026.1080p.JHS.WEB-DL.Hindi-Multi.DDP5.1.ESub.x264-HDHub4u.Ag';
+    expect(
+      CatalogService.cleanSearchTitle(sceneName),
+      equals('Melcow Pondicherry 2026'),
+    );
+    final split = CatalogService.splitTitleAndYear(sceneName);
+    expect(split.query, equals('Melcow Pondicherry'));
+    expect(split.year, equals(2026));
+
+    final numericTitle = CatalogService.splitTitleAndYear('1917');
+    expect(numericTitle.query, equals('1917'));
+    expect(numericTitle.year, isNull);
   });
 }

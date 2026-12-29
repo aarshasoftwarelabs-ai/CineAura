@@ -117,12 +117,33 @@ def clean_title_for_tmdb(raw):
     s = re.sub(r"\.(mkv|mp4|mov|avi|webm|m3u8|ts)$", "", s, flags=re.IGNORECASE)
     s = re.sub(r"[._]+", " ", s)
     s = re.sub(
-        r"\b(hindi\s*dubbed|hindi\s*dub|dual\s*audio|4k|2160p|1080p|720p|480p|web-?dl|hdrip|bluray|uhd|hdr|x264|x265|hevc|full\s*movie)\b",
-        " ",
+        r"\s+\b(2160p|1080p|720p|480p|360p|4k|uhd|hdr|web-?dl|webrip|hdrip|bluray|brrip|bdrip|dvdrip|hdts|hdtc|camrip|pre-?dvd|hindi(?:[\s-]*(?:dubbed|dub|multi))?|multi[\s-]*audio|dual[\s-]*audio|ddp\d|aac\d|esub|msub|x264|x265|hevc|hdhub4u)\b.*$",
+        "",
         s,
         flags=re.IGNORECASE,
     )
     return re.sub(r"\s+", " ", s).strip()
+
+
+def split_title_and_year(raw):
+    cleaned = clean_title_for_tmdb(raw)
+    m = re.match(r"^(.+?)\s+(19\d{2}|20\d{2})$", cleaned)
+    if m and m.group(1).strip():
+        return m.group(1).strip(), m.group(2)
+    return cleaned, None
+
+
+def search_tmdb_smart(kind, raw_query, env):
+    query, year = split_title_and_year(raw_query)
+    if not query:
+        return 200, {"results": []}
+    year_param = "first_air_date_year" if kind == "tv" else "year"
+    qs = f"/search/{kind}?query={urllib.parse.quote(query)}&include_adult=false"
+    if year:
+        status, data = tmdb_get(f"{qs}&{year_param}={year}", env)
+        if status < 400 and isinstance(data, dict) and data.get("results"):
+            return status, data
+    return tmdb_get(qs, env)
 
 
 def autofill_tmdb_metadata(body, env):
@@ -136,12 +157,10 @@ def autofill_tmdb_metadata(body, env):
     kind = "tv" if body.get("is_series") else "movie"
     try:
         if not tmdb_id and title:
-            q = clean_title_for_tmdb(title)
-            if q:
-                st, res = tmdb_get(f"/search/{kind}?query={urllib.parse.quote(q)}&include_adult=false", env)
-                hits = (res.get("results") or []) if st < 400 and isinstance(res, dict) else []
-                if hits:
-                    tmdb_id = hits[0].get("id")
+            st, res = search_tmdb_smart(kind, title, env)
+            hits = (res.get("results") or []) if st < 400 and isinstance(res, dict) else []
+            if hits:
+                tmdb_id = hits[0].get("id")
         if tmdb_id:
             st, d = tmdb_get(f"/{kind}/{tmdb_id}?append_to_response=videos", env)
             if st < 400 and isinstance(d, dict):
@@ -315,10 +334,7 @@ class AdminHandler(BaseHTTPRequestHandler):
                     status, data = tmdb_get(f"/{kind}/{q}", env)
                     results = [data] if status < 400 and isinstance(data, dict) else []
                 else:
-                    status, data = tmdb_get(
-                        f"/search/{kind}?query={urllib.parse.quote(q)}&include_adult=false",
-                        env,
-                    )
+                    status, data = search_tmdb_smart(kind, q, env)
                     results = (data.get("results") or [])[:10] if status < 400 else []
                 self._send_json(200, {"results": results, "type": kind})
             except Exception as e:

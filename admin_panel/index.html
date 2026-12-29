@@ -535,7 +535,7 @@
       return (raw || '')
         .replace(/\.(mkv|mp4|mov|avi|webm|m3u8|ts)$/i, '')
         .replace(/[._]+/g, ' ')
-        .replace(/\b(hindi\s*dubbed|hindi\s*dub|dual\s*audio|4k|2160p|1080p|720p|480p|web-?dl|hdrip|bluray|uhd|hdr|x264|x265|hevc|full\s*movie)\b/gi, ' ')
+        .replace(/\s+\b(2160p|1080p|720p|480p|360p|4k|uhd|hdr|web-?dl|webrip|hdrip|bluray|brrip|bdrip|dvdrip|hdts|hdtc|camrip|pre-?dvd|hindi(?:[\s-]*(?:dubbed|dub|multi))?|multi[\s-]*audio|dual[\s-]*audio|ddp\d|aac\d|esub|msub|x264|x265|hevc|hdhub4u)\b.*$/i, '')
         .replace(/\s+/g, ' ')
         .trim();
     }

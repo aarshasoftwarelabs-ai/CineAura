@@ -284,16 +284,32 @@ class CatalogService {
     try {
       final client = await _getTmdbClient();
       if (numericId == null) {
-        final searchResp = await client.get<Map<String, dynamic>>(
+        final split = splitTitleAndYear(title.title);
+        final yearParam = kind == 'tv' ? 'first_air_date_year' : 'year';
+        var searchResp = await client.get<Map<String, dynamic>>(
           '${AppConfig.tmdbBaseUrl}/search/$kind',
           queryParameters: {
             if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
-            'query': cleanSearchTitle(title.title),
+            'query': split.query,
+            yearParam: ?split.year,
             'include_adult': false,
           },
         );
-        final results =
+        var results =
             (searchResp.data?['results'] as List<dynamic>?) ?? const [];
+        if (results.isEmpty && split.year != null) {
+          searchResp = await client.get<Map<String, dynamic>>(
+            '${AppConfig.tmdbBaseUrl}/search/$kind',
+            queryParameters: {
+              if (AppConfig.tmdbApiKey.isNotEmpty)
+                'api_key': AppConfig.tmdbApiKey,
+              'query': split.query,
+              'include_adult': false,
+            },
+          );
+          results =
+              (searchResp.data?['results'] as List<dynamic>?) ?? const [];
+        }
         if (results.isNotEmpty) {
           final first = results.first as Map<String, dynamic>;
           final foundId = (first['id'] as num?)?.toInt();
@@ -851,8 +867,9 @@ class CatalogService {
     }
   }
 
-  /// Strips video extensions & release tags (e.g. "Aaram_Hindi_Dubbed.mkv" -> "Aaram")
-  /// so uploaded files reliably match TMDB posters, covers, and cast.
+  /// Strips video extensions & scene release tags (e.g.
+  /// "Melcow.Pondicherry.2026.1080p.JHS.WEB-DL.Hindi-Multi.DDP5.1.ESub.x264-HDHub4u.Ag"
+  /// -> "Melcow Pondicherry 2026") so titles are clean & match TMDB reliably.
   static String cleanSearchTitle(String raw) {
     var s = raw.trim();
     s = s.replaceAll(
@@ -862,12 +879,26 @@ class CatalogService {
     s = s.replaceAll(RegExp(r'[._]+'), ' ');
     s = s.replaceAll(
       RegExp(
-        r'\b(hindi\s*dubbed|hindi\s*dub|dual\s*audio|4k|2160p|1080p|720p|480p|web-?dl|hdrip|bluray|uhd|hdr|x264|x265|hevc|full\s*movie)\b',
+        r'\s+\b(2160p|1080p|720p|480p|360p|4k|uhd|hdr|web-?dl|webrip|hdrip|bluray|brrip|bdrip|dvdrip|hdts|hdtc|camrip|pre-?dvd|hindi(?:[\s-]*(?:dubbed|dub|multi))?|multi[\s-]*audio|dual[\s-]*audio|ddp\d|aac\d|esub|msub|x264|x265|hevc|hdhub4u)\b.*$',
         caseSensitive: false,
       ),
-      ' ',
+      '',
     );
     return s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  /// Extracts a clean TMDB search query plus optional trailing release year.
+  static ({String query, int? year}) splitTitleAndYear(String raw) {
+    final cleaned = cleanSearchTitle(raw);
+    final match = RegExp(r'^(.+?)\s+(19\d{2}|20\d{2})$').firstMatch(cleaned);
+    if (match != null) {
+      final base = match.group(1)!.trim();
+      final yr = int.tryParse(match.group(2)!);
+      if (base.isNotEmpty && yr != null) {
+        return (query: base, year: yr);
+      }
+    }
+    return (query: cleaned, year: null);
   }
 
   /// Ensures every uploaded Supabase or Gcore title uses its real TMDB poster & cover.
@@ -901,19 +932,34 @@ class CatalogService {
             );
             match = resp.data;
           } else {
-            final query = cleanSearchTitle(m.title);
-            if (query.isEmpty) return;
-            final resp = await client.get<Map<String, dynamic>>(
+            final split = splitTitleAndYear(m.title);
+            if (split.query.isEmpty) return;
+            final yearParam = kind == 'tv' ? 'first_air_date_year' : 'year';
+            var resp = await client.get<Map<String, dynamic>>(
               '${AppConfig.tmdbBaseUrl}/search/$kind',
               queryParameters: {
                 if (AppConfig.tmdbApiKey.isNotEmpty)
                   'api_key': AppConfig.tmdbApiKey,
-                'query': query,
+                'query': split.query,
+                yearParam: ?split.year,
                 'include_adult': false,
               },
             );
-            final results =
+            var results =
                 (resp.data?['results'] as List<dynamic>?) ?? const [];
+            if (results.isEmpty && split.year != null) {
+              resp = await client.get<Map<String, dynamic>>(
+                '${AppConfig.tmdbBaseUrl}/search/$kind',
+                queryParameters: {
+                  if (AppConfig.tmdbApiKey.isNotEmpty)
+                    'api_key': AppConfig.tmdbApiKey,
+                  'query': split.query,
+                  'include_adult': false,
+                },
+              );
+              results =
+                  (resp.data?['results'] as List<dynamic>?) ?? const [];
+            }
             if (results.isNotEmpty) {
               match = results.first as Map<String, dynamic>;
             }
