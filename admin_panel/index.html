@@ -555,6 +555,14 @@
       }
     }
 
+    function cleanFilenameForSearch(raw) {
+      let s = (raw || '').trim();
+      s = s.replace(/\.(mkv|mp4|mov|avi|webm|m3u8|ts)$/i, '');
+      s = s.replace(/[._]+/g, ' ');
+      s = s.replace(/\s+\b(2160p|1080p|720p|480p|360p|4k|uhd|hdr|web-?dl|webrip|hdrip|bluray|brrip|bdrip|dvdrip|hdts|hdtc|camrip|hdcam|pre-?dvd|jhs|ds4k|amzn|nf|hs|jc|zee5|sonyliv|voot|mx|hindi(?:[\s-]*(?:dubbed|dub|multi))?|multi(?:[\s-]*audio)?|dual[\s-]*audio|ddp\d*|aac\d*|esub|msub|x264|x265|hevc|hdhub4u)\b.*$/i, '');
+      return s.replace(/\s+/g, ' ').trim();
+    }
+
     function stripTrailingYear(raw) {
       return (raw || '').replace(/\s+(19\d{2}|20\d{2})$/, '').trim();
     }
@@ -738,15 +746,32 @@
       }
 
       const enteredUrl = document.getElementById('streamUrl').value.trim();
+      const enteredYtId = document.getElementById('youtubeId').value.trim();
+      if (status === 'released' && currentSourceType !== 'youtube_official' && !enteredUrl) {
+        msg.className = 'msg err';
+        msg.textContent = 'Please select a READY Gcore video or paste a .m3u8/.mp4 Stream URL before publishing (or pick a future Release Date for Coming Soon).';
+        return;
+      }
+      if (status === 'released' && currentSourceType === 'youtube_official' && !enteredYtId) {
+        msg.className = 'msg err';
+        msg.textContent = 'Please enter the 11-character YouTube Video ID.';
+        return;
+      }
+
       if (
         selectedGcoreUrl &&
         enteredUrl === selectedGcoreUrl &&
         selectedGcoreName &&
         !titlesRoughlyMatch(title, selectedGcoreName)
       ) {
-        msg.className = 'msg err';
-        msg.textContent = `Video mismatch blocked! Selected Gcore file "${selectedGcoreName}" does NOT match movie title "${title}". Please select the matching Gcore video or click + Clear Form.`;
-        return;
+        const proceed = confirm(
+          `Warning: Gcore video "${selectedGcoreName}" looks different from TMDB movie "${title}". Are you sure you want to publish this video for "${title}"?`
+        );
+        if (!proceed) {
+          msg.className = 'msg err';
+          msg.textContent = `Cancelled — select the matching Gcore video for "${title}" or click "+ Clear Form".`;
+          return;
+        }
       }
 
       isPublishing = true;
@@ -809,6 +834,9 @@
             sqlWrap.style.display = 'block';
           }
         }
+      } catch (err) {
+        msg.className = 'msg err';
+        msg.textContent = `Publish failed: ${err && err.message ? err.message : err}`;
       } finally {
         isPublishing = false;
         btn.disabled = false;

@@ -1,3 +1,4 @@
+import concurrent.futures
 import hashlib
 import hmac
 import http.client
@@ -18,7 +19,7 @@ PORT = int(os.environ.get("PORT") or os.environ.get("CINEAURA_ADMIN_PORT", "8787
 HOST = os.environ.get("HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
 
 _DOH_IP_CACHE = None
-_AUTH_SESSION = {"access_token": None, "email": None}
+_AUTH_SESSION = {"access_token": None, "refresh_token": None, "email": None}
 
 ENV_KEYS = (
     "TMDB_API_KEY",
@@ -315,24 +316,51 @@ def verify_stream_url_live(url):
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https"):
         return True, None
-    for method, extra_headers in (("HEAD", {}), ("GET", {"Range": "bytes=0-128"})):
+    ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36"
+    last_err = "Unreachable"
+    for method, extra_headers in (("GET", {"Range": "bytes=0-512"}), ("HEAD", {})):
         req = urllib.request.Request(
             url,
             method=method,
-            headers={"User-Agent": "CineAura-Admin/1.0", **extra_headers},
+            headers={"User-Agent": ua, **extra_headers},
         )
         try:
             with urllib.request.urlopen(req, timeout=8) as resp:
                 if resp.status < 400:
                     return True, None
-                return False, f"HTTP {resp.status}"
+                last_err = f"HTTP {resp.status}"
         except urllib.error.HTTPError as e:
-            if e.code == 405 and method == "HEAD":
+            last_err = f"HTTP {e.code}"
+            if method == "GET":
                 continue
-            return False, f"HTTP {e.code}"
+            return False, last_err
         except Exception as e:
-            return False, str(e)
-    return False, "Unreachable"
+            last_err = str(e)
+            if method == "GET":
+                continue
+            return False, last_err
+    return False, last_err
+
+
+def _refresh_supabase_session(sb_url, sb_key):
+    refresh_tok = _AUTH_SESSION.get("refresh_token")
+    if not refresh_tok:
+        return False
+    status, data = http_json(
+        f"{sb_url}/auth/v1/token?grant_type=refresh_token",
+        method="POST",
+        headers={"apikey": sb_key},
+        payload={"refresh_token": refresh_tok},
+    )
+    if status < 400 and isinstance(data, dict) and data.get("access_token"):
+        _AUTH_SESSION["access_token"] = data["access_token"]
+        if data.get("refresh_token"):
+            _AUTH_SESSION["refresh_token"] = data["refresh_token"]
+        return True
+    _AUTH_SESSION["access_token"] = None
+    _AUTH_SESSION["refresh_token"] = None
+    _AUTH_SESSION["email"] = None
+    return False
 
 
 def http_json(url, method="GET", headers=None, payload=None):
@@ -452,8 +480,7 @@ class AdminHandler(BaseHTTPRequestHandler):
                 if len(batch) < 100:
                     break
                 page += 1
-            hydrated = []
-            for v in items:
+            def _hydrate_one(v):
                 if (
                     isinstance(v, dict)
                     and str(v.get("status", "")).lower() == "ready"
@@ -465,9 +492,11 @@ class AdminHandler(BaseHTTPRequestHandler):
                         f"https://api.gcore.com/streaming/videos/{v['id']}",
                         headers={"Authorization": f"APIKey {gcore_key}"},
                     )
-                    hydrated.append(detail if st2 < 400 and isinstance(detail, dict) else v)
-                else:
-                    hydrated.append(v)
+                    return detail if st2 < 400 and isinstance(detail, dict) else v
+                return v
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                hydrated = list(pool.map(_hydrate_one, items))
             self._send_json(200, {"videos": hydrated})
             return
 
@@ -626,6 +655,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             )
             if status < 400 and isinstance(data, dict) and data.get("access_token"):
                 _AUTH_SESSION["access_token"] = data["access_token"]
+                _AUTH_SESSION["refresh_token"] = data.get("refresh_token")
                 _AUTH_SESSION["email"] = (data.get("user") or {}).get("email") or body.get("email")
                 self._send_json(200, {"ok": True, "email": _AUTH_SESSION["email"]})
             else:
@@ -739,6 +769,9 @@ class AdminHandler(BaseHTTPRequestHandler):
                 endpoint += "?on_conflict=tmdb_id"
 
             st1, res1 = http_json(endpoint, method="POST", headers=headers, payload=title_payload)
+            if st1 == 401 and _refresh_supabase_session(sb_url, sb_key):
+                headers["Authorization"] = f"Bearer {_AUTH_SESSION['access_token']}"
+                st1, res1 = http_json(endpoint, method="POST", headers=headers, payload=title_payload)
             if st1 >= 400 or not res1:
                 msg = str(res1)
                 needs_rls = (
@@ -757,33 +790,31 @@ class AdminHandler(BaseHTTPRequestHandler):
             title_row = res1[0] if isinstance(res1, list) else res1
             title_id = title_row["id"]
 
-            if tmdb_id:
-                http_json(
-                    f"{sb_url}/rest/v1/video_sources?title_id=eq.{urllib.parse.quote(str(title_id))}",
-                    method="DELETE",
-                    headers=headers,
-                )
+            primary_stream = (body.get("stream_url") or "").strip()
+            yt_vid = (body.get("youtube_video_id") or "").strip()
+            hindi_dub_url = (body.get("hindi_dub_url") or "").strip()
 
-            sources = [
-                {
+            sources = []
+            if primary_stream or yt_vid:
+                src_row = {
                     "title_id": title_id,
                     "source_type": body.get("source_type", "r2_hls"),
-                    "stream_url": (body.get("stream_url") or "").strip(),
+                    "stream_url": primary_stream,
                     "quality": body.get("quality", "4K"),
                     "file_size_mb": int(body.get("file_size_mb") or 1800),
                     "is_downloadable": bool(body.get("is_downloadable", False)),
                     "audio_languages": [body.get("primary_lang", "en")],
                 }
-            ]
-            if body.get("youtube_video_id"):
-                sources[0]["youtube_video_id"] = body["youtube_video_id"].strip()
+                if yt_vid:
+                    src_row["youtube_video_id"] = yt_vid
+                sources.append(src_row)
 
-            if body.get("hindi_dub_url"):
+            if hindi_dub_url:
                 sources.append(
                     {
                         "title_id": title_id,
                         "source_type": body.get("source_type", "r2_hls"),
-                        "stream_url": body["hindi_dub_url"].strip(),
+                        "stream_url": hindi_dub_url,
                         "quality": body.get("quality", "4K"),
                         "file_size_mb": int(body.get("file_size_mb") or 1800),
                         "is_downloadable": bool(body.get("is_downloadable", False)),
@@ -791,17 +822,24 @@ class AdminHandler(BaseHTTPRequestHandler):
                     }
                 )
 
-            st2, res2 = http_json(
-                f"{sb_url}/rest/v1/video_sources",
-                method="POST",
-                headers={**headers, "Prefer": "return=representation"},
-                payload=sources,
-            )
-            if st2 >= 400:
-                msg = str(res2)
-                needs_rls = st2 in (401, 403) or "42501" in msg or "policy" in msg.lower()
-                self._send_json(st2, {"ok": False, "needsRlsPolicy": needs_rls, "message": res2})
-                return
+            if sources:
+                if tmdb_id:
+                    http_json(
+                        f"{sb_url}/rest/v1/video_sources?title_id=eq.{urllib.parse.quote(str(title_id))}",
+                        method="DELETE",
+                        headers=headers,
+                    )
+                st2, res2 = http_json(
+                    f"{sb_url}/rest/v1/video_sources",
+                    method="POST",
+                    headers={**headers, "Prefer": "return=representation"},
+                    payload=sources,
+                )
+                if st2 >= 400:
+                    msg = str(res2)
+                    needs_rls = st2 in (401, 403) or "42501" in msg or "policy" in msg.lower()
+                    self._send_json(st2, {"ok": False, "needsRlsPolicy": needs_rls, "message": res2})
+                    return
 
             self._send_json(200, {"ok": True, "title_id": title_id})
             return
