@@ -1,5 +1,4 @@
 import base64
-import concurrent.futures
 import datetime
 import hashlib
 import hmac
@@ -7,11 +6,8 @@ import http.client
 import json
 import os
 import re
-import shutil
 import socket
 import ssl
-import subprocess
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -55,137 +51,6 @@ def _save_auth_session():
 
 _load_auth_session()
 _VIDEO_EXTS = (".mp4", ".mkv", ".mov", ".webm", ".m4v")
-
-
-def _default_media_dir():
-    return os.path.join(os.path.expanduser("~"), "Videos")
-
-
-_LOCAL_MEDIA_STATE = {
-    "dir": _default_media_dir(),
-    "tunnel_url": "",
-}
-_TUNNEL_PROC = None
-_TUNNEL_LOCK = threading.Lock()
-
-
-def find_cloudflared_exe():
-    direct = shutil.which("cloudflared")
-    if direct:
-        return direct
-    for cand in (
-        os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "cloudflared", "cloudflared.exe"),
-        os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), "cloudflared", "cloudflared.exe"),
-        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Links", "cloudflared.exe"),
-    ):
-        if cand and os.path.isfile(cand):
-            return cand
-    return None
-
-
-def _drain_proc_async(proc):
-    def _drain():
-        try:
-            if proc.stdout:
-                for _ in proc.stdout:
-                    pass
-        except Exception:
-            pass
-    threading.Thread(target=_drain, daemon=True).start()
-
-
-def start_free_tunnel():
-    global _TUNNEL_PROC
-    with _TUNNEL_LOCK:
-        if _TUNNEL_PROC and _TUNNEL_PROC.poll() is None and _LOCAL_MEDIA_STATE.get("tunnel_url"):
-            return True, _LOCAL_MEDIA_STATE["tunnel_url"]
-        if _TUNNEL_PROC and _TUNNEL_PROC.poll() is None:
-            try:
-                _TUNNEL_PROC.terminate()
-            except Exception:
-                pass
-
-        # Primary: instant zero-lag localhost.run SSH TLS tunnel (works reliably across Jio/Indian ISPs).
-        ssh_exe = shutil.which("ssh")
-        if ssh_exe:
-            proc = subprocess.Popen(
-                [
-                    ssh_exe,
-                    "-T",
-                    "-o", "StrictHostKeyChecking=no",
-                    "-o", "ServerAliveInterval=30",
-                    "-o", "ConnectTimeout=8",
-                    "-R", f"80:127.0.0.1:{PORT}",
-                    "nokey@localhost.run",
-                ],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-            )
-            found_url = None
-            deadline = time.time() + 15.0
-            while time.time() < deadline and proc.poll() is None:
-                line = proc.stdout.readline()
-                if not line:
-                    continue
-                m = re.search(r"https://[a-z0-9.-]+\.lhr\.life", line, re.IGNORECASE)
-                if m:
-                    cand = m.group(0).rstrip("/")
-                    try:
-                        with urllib.request.urlopen(f"{cand}/health", timeout=6) as r:
-                            if r.status < 400:
-                                found_url = cand
-                                break
-                    except Exception:
-                        pass
-            if found_url:
-                _TUNNEL_PROC = proc
-                _LOCAL_MEDIA_STATE["tunnel_url"] = found_url
-                _drain_proc_async(proc)
-                return True, found_url
-            try:
-                proc.terminate()
-            except Exception:
-                pass
-
-        # Fallback: Cloudflare quick tunnel over HTTP/2 IPv4.
-        exe = find_cloudflared_exe()
-        if not exe:
-            return False, "Neither OpenSSH nor cloudflared was available to create a tunnel"
-        proc = subprocess.Popen(
-            [exe, "tunnel", "--protocol", "http2", "--edge-ip-version", "4", "--url", f"http://127.0.0.1:{PORT}", "--no-autoupdate"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-        found_url = None
-        registered = False
-        deadline = time.time() + 20.0
-        while time.time() < deadline and proc.poll() is None:
-            line = proc.stdout.readline()
-            if not line:
-                continue
-            m = re.search(r"https://[a-z0-9.-]+\.trycloudflare\.com", line, re.IGNORECASE)
-            if m:
-                found_url = m.group(0).rstrip("/")
-            if "Registered tunnel connection" in line:
-                registered = True
-            if found_url and registered:
-                break
-        if found_url and registered:
-            _TUNNEL_PROC = proc
-            _LOCAL_MEDIA_STATE["tunnel_url"] = found_url
-            _drain_proc_async(proc)
-            return True, found_url
-        try:
-            proc.terminate()
-        except Exception:
-            pass
-        return False, "Tunnel did not connect in time. Paste a Cloudflare R2 URL instead!"
 
 ENV_KEYS = (
     "TMDB_API_KEY",
@@ -1121,61 +986,6 @@ def _refresh_supabase_session(sb_url, sb_key):
     return False
 
 
-def sync_tunnel_url_to_supabase(new_tunnel_url):
-    """Updates all Supabase /media/ video_sources rows to the live tunnel URL."""
-    base = (new_tunnel_url or "").strip().rstrip("/")
-    if not base:
-        return 0
-    env = load_env()
-    sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
-    sb_key = env.get("SUPABASE_ANON_KEY") or ""
-    if not sb_url or not sb_key:
-        return 0
-
-    if not _AUTH_SESSION.get("access_token") and _AUTH_SESSION.get("refresh_token"):
-        _refresh_supabase_session(sb_url, sb_key)
-
-    bearer = _AUTH_SESSION.get("access_token")
-    if not bearer and not sb_key.startswith("sb_publishable_"):
-        bearer = sb_key
-    if not bearer:
-        return 0
-
-    headers = {"apikey": sb_key, "Authorization": f"Bearer {bearer}"}
-    st, rows = http_json(
-        f"{sb_url}/rest/v1/video_sources?select=id,stream_url&stream_url=ilike.*%2Fmedia%2F*",
-        headers=headers,
-    )
-    if st == 401 and _refresh_supabase_session(sb_url, sb_key):
-        headers["Authorization"] = f"Bearer {_AUTH_SESSION['access_token']}"
-        st, rows = http_json(
-            f"{sb_url}/rest/v1/video_sources?select=id,stream_url&stream_url=ilike.*%2Fmedia%2F*",
-            headers=headers,
-        )
-    if st >= 400 or not isinstance(rows, list):
-        return 0
-
-    updated = 0
-    for row in rows:
-        sid = row.get("id")
-        old_url = (row.get("stream_url") or "").strip()
-        m = re.match(r"^https?://[^/]+(/media/.+)$", old_url)
-        if not sid or not m:
-            continue
-        new_url = base + m.group(1)
-        if new_url == old_url:
-            continue
-        pst, _ = http_json(
-            f"{sb_url}/rest/v1/video_sources?id=eq.{urllib.parse.quote(str(sid))}",
-            method="PATCH",
-            headers={**headers, "Prefer": "return=minimal"},
-            payload={"stream_url": new_url},
-        )
-        if pst < 400:
-            updated += 1
-    return updated
-
-
 def http_json(url, method="GET", headers=None, payload=None):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req_headers = {"Accept": "application/json", **(headers or {})}
@@ -1193,48 +1003,6 @@ def http_json(url, method="GET", headers=None, payload=None):
         except Exception:
             parsed = {"message": raw or str(e)}
         return e.code, parsed
-
-
-def _resolve_local_media_file(rel_name):
-    cleaned_rel = (rel_name or "").lstrip("/\\")
-    if not cleaned_rel:
-        return None, None
-    media_root = os.path.realpath(_LOCAL_MEDIA_STATE["dir"])
-    candidate = os.path.realpath(os.path.join(media_root, cleaned_rel))
-    ext = os.path.splitext(candidate)[1].lower()
-    if (
-        ext in _VIDEO_EXTS
-        and os.path.commonpath([media_root, candidate]) == media_root
-        and os.path.isfile(candidate)
-    ):
-        return candidate, ext
-
-    # Fallback: match renamed movie file in root media directory by normalized title tokens.
-    req_base = clean_title_for_tmdb(os.path.basename(cleaned_rel)).lower()
-    req_tokens = [t for t in re.split(r"[^a-z0-9]+", req_base) if len(t) >= 2]
-    if not req_tokens or not os.path.isdir(media_root):
-        return None, None
-    req_set = set(req_tokens)
-    best_match = None
-    best_score = 0
-    try:
-        for fn in os.listdir(media_root):
-            f_ext = os.path.splitext(fn)[1].lower()
-            if f_ext not in _VIDEO_EXTS:
-                continue
-            cand_path = os.path.realpath(os.path.join(media_root, fn))
-            if not os.path.isfile(cand_path):
-                continue
-            fn_base = clean_title_for_tmdb(fn).lower()
-            fn_tokens = set(t for t in re.split(r"[^a-z0-9]+", fn_base) if len(t) >= 2)
-            overlap = len(req_set & fn_tokens)
-            needed = len(req_set) if len(req_set) <= 2 else max(2, len(req_set) - 1)
-            if overlap >= needed and overlap > best_score:
-                best_score = overlap
-                best_match = (cand_path, f_ext)
-    except OSError:
-        return None, None
-    return best_match if best_match else (None, None)
 
 
 class AdminHandler(BaseHTTPRequestHandler):
@@ -1278,14 +1046,6 @@ class AdminHandler(BaseHTTPRequestHandler):
 
     def do_HEAD(self):
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path.startswith("/media/"):
-            rel_name = urllib.parse.unquote(parsed.path[len("/media/"):])
-            candidate, ext = _resolve_local_media_file(rel_name)
-            if not candidate:
-                self._send_json(404, {"error": "Video file not found"})
-                return
-            self._stream_video_file(candidate, ext, head_only=True)
-            return
         if parsed.path == "/health":
             self._send_json(200, {"ok": True})
             return
@@ -1300,15 +1060,6 @@ class AdminHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/health":
             self._send_json(200, {"ok": True})
-            return
-
-        if parsed.path.startswith("/media/"):
-            rel_name = urllib.parse.unquote(parsed.path[len("/media/"):])
-            candidate, ext = _resolve_local_media_file(rel_name)
-            if not candidate:
-                self._send_json(404, {"error": "Video file not found"})
-                return
-            self._stream_video_file(candidate, ext)
             return
 
         if parsed.path in ("/", "/index.html"):
@@ -1361,48 +1112,6 @@ class AdminHandler(BaseHTTPRequestHandler):
 
         if not self._is_panel_unlocked(env):
             self._send_json(401, {"error": "Panel locked. Enter ADMIN_PANEL_PASSWORD first."})
-            return
-
-        if parsed.path == "/api/gcore/videos":
-            gcore_key = (env.get("GCORE_API_KEY") or "").strip()
-            if not gcore_key:
-                self._send_json(400, {"error": "GCORE_API_KEY missing in environment variables"})
-                return
-            items = []
-            page = 1
-            while page <= 20:
-                status, data = http_json(
-                    f"https://api.gcore.com/streaming/videos?per_page=100&page={page}",
-                    headers={"Authorization": f"APIKey {gcore_key}"},
-                )
-                if status >= 400:
-                    self._send_json(status, {"error": data})
-                    return
-                batch = data if isinstance(data, list) else data.get("results", [])
-                if not batch:
-                    break
-                items.extend(batch)
-                if len(batch) < 100:
-                    break
-                page += 1
-            def _hydrate_one(v):
-                if (
-                    isinstance(v, dict)
-                    and str(v.get("status", "")).lower() == "ready"
-                    and not v.get("hls_url")
-                    and not v.get("hls_cmaf_url")
-                    and v.get("id")
-                ):
-                    st2, detail = http_json(
-                        f"https://api.gcore.com/streaming/videos/{v['id']}",
-                        headers={"Authorization": f"APIKey {gcore_key}"},
-                    )
-                    return detail if st2 < 400 and isinstance(detail, dict) else v
-                return v
-
-            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-                hydrated = list(pool.map(_hydrate_one, items))
-            self._send_json(200, {"videos": hydrated})
             return
 
         if parsed.path == "/api/tmdb/search":
@@ -1501,57 +1210,6 @@ class AdminHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"titles": all_titles})
             return
 
-        if parsed.path == "/api/local-media/list":
-            media_dir = _LOCAL_MEDIA_STATE["dir"]
-            files = []
-            skip_dirs = {
-                ".git", ".dart_tool", ".gradle", "build", "node_modules",
-                "android", "ios", "windows", "linux", "macos", "__pycache__",
-                "movie_app",
-            }
-            if os.path.isdir(media_dir):
-                for root_walk, dirnames, fnames in os.walk(media_dir):
-                    # Stay shallow (depth <= 1) and skip heavy project/build trees.
-                    rel_dir = os.path.relpath(root_walk, media_dir)
-                    depth = 0 if rel_dir == "." else rel_dir.count(os.sep) + 1
-                    if depth >= 1:
-                        dirnames[:] = []
-                    else:
-                        dirnames[:] = [
-                            d for d in dirnames
-                            if d not in skip_dirs and not d.startswith(".")
-                        ]
-                    for fn in sorted(fnames):
-                        if os.path.splitext(fn)[1].lower() not in _VIDEO_EXTS:
-                            continue
-                        full_p = os.path.join(root_walk, fn)
-                        rel_p = os.path.relpath(full_p, media_dir).replace("\\", "/")
-                        try:
-                            sz = os.path.getsize(full_p)
-                        except OSError:
-                            sz = 0
-                        files.append(
-                            {
-                                "name": fn,
-                                "relPath": rel_p,
-                                "sizeMb": round(sz / (1024 * 1024)),
-                            }
-                        )
-                    if len(files) >= 120:
-                        break
-            tunnel_running = bool(_TUNNEL_PROC and _TUNNEL_PROC.poll() is None)
-            self._send_json(
-                200,
-                {
-                    "dir": media_dir,
-                    "tunnelUrl": _LOCAL_MEDIA_STATE.get("tunnel_url", ""),
-                    "tunnelRunning": tunnel_running,
-                    "cloudflaredInstalled": bool(shutil.which("ssh") or find_cloudflared_exe()),
-                    "files": files,
-                },
-            )
-            return
-
         if parsed.path == "/api/r2/files":
             ep = (env.get("R2_ENDPOINT") or "").strip()
             bucket = (env.get("R2_BUCKET") or "").strip()
@@ -1603,87 +1261,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             self._send_json(200, prog)
             return
 
-        if parsed.path == "/api/supabase/requests":
-            sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
-            sb_key = env.get("SUPABASE_ANON_KEY") or ""
-            if not sb_url or not sb_key:
-                self._send_json(400, {"error": "Supabase not configured"})
-                return
-            bearer = _AUTH_SESSION.get("access_token") or sb_key
-            headers = {"apikey": sb_key}
-            if not sb_key.startswith("sb_publishable_") or _AUTH_SESSION.get("access_token"):
-                headers["Authorization"] = f"Bearer {bearer}"
-            status, data = http_json(
-                f"{sb_url}/rest/v1/upload_requests?select=*&order=request_count.desc&limit=10",
-                headers=headers,
-            )
-            if status >= 400:
-                self._send_json(200, {"requests": []})
-            else:
-                self._send_json(200, {"requests": data if isinstance(data, list) else []})
-            return
-
         self._send_json(404, {"error": "Not found"})
-
-    def _stream_video_file(self, file_path, ext, head_only=False):
-        mime = {
-            ".mp4": "video/mp4",
-            ".m4v": "video/mp4",
-            ".mkv": "video/x-matroska",
-            ".mov": "video/quicktime",
-            ".webm": "video/webm",
-        }.get(ext, "application/octet-stream")
-        file_size = os.path.getsize(file_path)
-        range_hdr = self.headers.get("Range")
-        start = 0
-        end = file_size - 1
-        status = 200
-        if range_hdr and range_hdr.startswith("bytes="):
-            spec = range_hdr[6:].split(",")[0].strip()
-            if "-" in spec:
-                s_str, e_str = spec.split("-", 1)
-                if s_str:
-                    start = max(0, int(s_str))
-                    end = min(file_size - 1, int(e_str)) if e_str else file_size - 1
-                elif e_str:
-                    suffix = int(e_str)
-                    start = max(0, file_size - suffix)
-                    end = file_size - 1
-            if start >= file_size or start > end:
-                self.send_response(416)
-                self.send_header("Content-Range", f"bytes */{file_size}")
-                self.send_header("Connection", "close")
-                self.end_headers()
-                return
-            status = 206
-
-        length = end - start + 1
-        self.send_response(status)
-        self.send_header("Content-Type", mime)
-        self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Connection", "close")
-        self.send_header("Content-Length", str(length))
-        if status == 206:
-            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
-        self.end_headers()
-        if head_only:
-            return
-
-        try:
-            with open(file_path, "rb") as f:
-                f.seek(start)
-                remaining = length
-                while remaining > 0:
-                    chunk = f.read(min(262144, remaining))
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-                    remaining -= len(chunk)
-                self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            pass
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -1802,31 +1380,6 @@ class AdminHandler(BaseHTTPRequestHandler):
             self._send_json(401, {"ok": False, "message": "Panel locked. Unlock first."})
             return
 
-        if parsed.path == "/api/local-media/start-tunnel":
-            ok, result = start_free_tunnel()
-            if ok:
-                synced = sync_tunnel_url_to_supabase(result)
-                self._send_json(200, {"ok": True, "tunnelUrl": result, "syncedCount": synced})
-            else:
-                self._send_json(500, {"ok": False, "error": result})
-            return
-
-        if parsed.path == "/api/local-media/config":
-            next_dir = (body.get("dir") or "").strip()
-            next_tunnel = (body.get("tunnelUrl") or "").strip().rstrip("/")
-            if next_dir:
-                _LOCAL_MEDIA_STATE["dir"] = next_dir
-            _LOCAL_MEDIA_STATE["tunnel_url"] = next_tunnel
-            self._send_json(
-                200,
-                {
-                    "ok": True,
-                    "dir": _LOCAL_MEDIA_STATE["dir"],
-                    "tunnelUrl": _LOCAL_MEDIA_STATE["tunnel_url"],
-                },
-            )
-            return
-
         if parsed.path == "/api/supabase/signin":
             sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
             sb_key = env.get("SUPABASE_ANON_KEY") or ""
@@ -1841,8 +1394,6 @@ class AdminHandler(BaseHTTPRequestHandler):
                 _AUTH_SESSION["refresh_token"] = data.get("refresh_token")
                 _AUTH_SESSION["email"] = (data.get("user") or {}).get("email") or body.get("email")
                 _save_auth_session()
-                if _LOCAL_MEDIA_STATE.get("tunnel_url"):
-                    sync_tunnel_url_to_supabase(_LOCAL_MEDIA_STATE["tunnel_url"])
                 self._send_json(200, {"ok": True, "email": _AUTH_SESSION["email"]})
             else:
                 self._send_json(status, {"ok": False, "error": data})
@@ -2247,102 +1798,6 @@ class AdminHandler(BaseHTTPRequestHandler):
             return
 
         self._send_json(404, {"error": "Not found"})
-
-    def _stream_video_file(self, file_path, ext, head_only=False):
-        mime = {
-            ".mp4": "video/mp4",
-            ".m4v": "video/mp4",
-            ".mkv": "video/x-matroska",
-            ".mov": "video/quicktime",
-            ".webm": "video/webm",
-        }.get(ext, "application/octet-stream")
-        file_size = os.path.getsize(file_path)
-        range_hdr = self.headers.get("Range")
-        start = 0
-        end = file_size - 1
-        status = 200
-        if range_hdr and range_hdr.startswith("bytes="):
-            spec = range_hdr[6:].split(",")[0].strip()
-            if "-" in spec:
-                s_str, e_str = spec.split("-", 1)
-                if s_str:
-                    start = max(0, int(s_str))
-                    end = min(file_size - 1, int(e_str)) if e_str else file_size - 1
-                elif e_str:
-                    suffix = int(e_str)
-                    start = max(0, file_size - suffix)
-                    end = file_size - 1
-            if start >= file_size or start > end:
-                self.send_response(416)
-                self.send_header("Content-Range", f"bytes */{file_size}")
-                self.send_header("Connection", "close")
-                self.end_headers()
-                return
-            status = 206
-
-        length = end - start + 1
-        self.send_response(status)
-        self.send_header("Content-Type", mime)
-        self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Connection", "close")
-        self.send_header("Content-Length", str(length))
-        if status == 206:
-            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
-        self.end_headers()
-        if head_only:
-            return
-
-        try:
-            with open(file_path, "rb") as f:
-                f.seek(start)
-                remaining = length
-                while remaining > 0:
-                    chunk = f.read(min(262144, remaining))
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-                    remaining -= len(chunk)
-                self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            pass
-
-
-def _tunnel_health_ok(url):
-    if not url:
-        return False
-    try:
-        with urllib.request.urlopen(f"{url}/health", timeout=6) as r:
-            return r.status == 200
-    except Exception:
-        return False
-
-
-def _tunnel_watchdog_loop():
-    global _TUNNEL_PROC
-    last_synced = ""
-    while True:
-        try:
-            cur_url = _LOCAL_MEDIA_STATE.get("tunnel_url", "")
-            proc_alive = bool(_TUNNEL_PROC and _TUNNEL_PROC.poll() is None)
-            healthy = proc_alive and cur_url and _tunnel_health_ok(cur_url)
-            if not healthy:
-                if proc_alive:
-                    try:
-                        _TUNNEL_PROC.terminate()
-                    except Exception:
-                        pass
-                    _TUNNEL_PROC = None
-                _LOCAL_MEDIA_STATE["tunnel_url"] = ""
-                ok, url = start_free_tunnel()
-                if ok and url and url != last_synced:
-                    synced = sync_tunnel_url_to_supabase(url)
-                    last_synced = url
-                    print(f"[Tunnel] LIVE: {url} (auto-synced {synced} Supabase stream URLs)")
-        except Exception:
-            pass
-        time.sleep(15)
 
 
 if __name__ == "__main__":
