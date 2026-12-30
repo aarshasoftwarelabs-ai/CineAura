@@ -9,6 +9,7 @@ import 'package:movie_app/core/services/preferences_service.dart';
 import 'package:movie_app/core/services/vault_crypto_service.dart';
 import 'package:movie_app/features/detail/detail_screen.dart';
 import 'package:movie_app/features/explore/explore_screen.dart';
+import 'package:movie_app/features/home/home_screen.dart';
 import 'package:movie_app/features/player/custom_video_player_screen.dart';
 import 'package:movie_app/models/media_title.dart';
 import 'package:movie_app/widgets/card_deal_poster_rail.dart';
@@ -1043,6 +1044,64 @@ void main() {
       await tester.pump(const Duration(milliseconds: 180));
       await tester.pumpAndSettle();
       expect(find.text('Upcoming Two'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'HomeScreen keeps Hero separated from release pills and un-tilted on scroll up',
+    (WidgetTester tester) async {
+      final movies = List.generate(4, (i) {
+        return MediaTitle(
+          id: 'home_hero_$i',
+          title: 'Hero Title $i',
+          tagline: '',
+          overview: 'Overview $i',
+          category: MediaCategory.gujarati,
+          languageLabel: 'Gujarati',
+          releaseYear: 2025,
+          releaseDate: DateTime(2025, 1, 1 + i),
+          runtimeMinutes: 120,
+          posterUrl: '',
+          backdropUrl: '',
+          genres: const ['Comedy'],
+          rating: 8.1,
+          ambientColor: const Color(0xFF8B5CF6),
+          streamUrl: '',
+        );
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HomeScreen(
+              catalog: movies,
+              isLoading: false,
+              onOpenDetail: (_) {},
+              onPlayTitle: (_, {episode}) {},
+              onOpenNotifications: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final heroBox = tester.getRect(find.byType(PageView));
+      final filterPillTop = tester.getTopLeft(find.text('Released')).dy;
+      expect(heroBox.bottom, lessThanOrEqualTo(filterPillTop));
+
+      // Scroll down past Hero and then scroll back up to top.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -520));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 520));
+      await tester.pumpAndSettle();
+
+      final activeHeroFinder = find
+          .byWidgetPredicate((w) => w is Hero && w.tag == 'poster_home_hero_0')
+          .first;
+      final activeHeroRect = tester.getRect(activeHeroFinder);
+      expect(activeHeroRect.width, greaterThan(100));
+      // Active Hero card 0 must be upright (no Transform ancestor tilting it).
+      expect(tester.getTopLeft(activeHeroFinder).dy, lessThan(heroBox.top + 30));
     },
   );
 }

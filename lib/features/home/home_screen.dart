@@ -38,9 +38,9 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   late final PageController _heroPageCtrl;
   final ScrollController _scrollCtrl = ScrollController();
-  final ValueNotifier<double> _heroPageOffsetN = ValueNotifier<double>(0.0);
   final ValueNotifier<int> _activeHeroIdxN = ValueNotifier<int>(0);
   final ValueNotifier<double> _verticalScrollN = ValueNotifier<double>(0.0);
+  int _savedHeroPage = 0;
 
   MediaCategory _selectedCategory = MediaCategory.all;
   ReleaseStatusFilter _releaseFilter = ReleaseStatusFilter.all;
@@ -50,16 +50,20 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _heroPageCtrl = PageController(viewportFraction: 0.65)
       ..addListener(() {
-        final p = _heroPageCtrl.page ?? 0.0;
-        _heroPageOffsetN.value = p;
+        if (!_heroPageCtrl.hasClients || _heroPageCtrl.positions.length != 1) {
+          return;
+        }
+        final p = _heroPageCtrl.page;
+        if (p == null) return;
         final rounded = p.round();
+        _savedHeroPage = rounded;
         if (_activeHeroIdxN.value != rounded) {
           _activeHeroIdxN.value = rounded;
         }
       });
     _scrollCtrl.addListener(() {
-      // Only notify while scrolling within the collapsible/sticky top zone (0..340px).
-      final next = _scrollCtrl.offset.clamp(0.0, 340.0);
+      // Only notify while scrolling within the collapsible/sticky top zone (0..380px).
+      final next = _scrollCtrl.offset.clamp(0.0, 380.0);
       if ((_verticalScrollN.value - next).abs() > 0.5) {
         _verticalScrollN.value = next;
       }
@@ -70,10 +74,18 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _heroPageCtrl.dispose();
     _scrollCtrl.dispose();
-    _heroPageOffsetN.dispose();
     _activeHeroIdxN.dispose();
     _verticalScrollN.dispose();
     super.dispose();
+  }
+
+  double _currentHeroPage() {
+    if (_heroPageCtrl.hasClients &&
+        _heroPageCtrl.positions.length == 1 &&
+        _heroPageCtrl.position.hasContentDimensions) {
+      return _heroPageCtrl.page ?? _savedHeroPage.toDouble();
+    }
+    return _savedHeroPage.toDouble();
   }
 
   List<MediaTitle> get _filteredTitles {
@@ -142,40 +154,41 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: SizedBox(height: MediaQuery.paddingOf(context).top + 114),
               ),
 
-              // Arc Fan Hero Carousel with zero-rebuild vertical collapse
+              // Arc Fan Hero Carousel clipped strictly inside its sliver bounds so it never bleeds into pills below
               SliverToBoxAdapter(
-                child: ValueListenableBuilder<double>(
-                  valueListenable: _verticalScrollN,
-                  child: heroWidget,
-                  builder: (_, scrollY, child) {
-                    if (scrollY <= 1.0) return child!;
-                    final collapse = (1.0 - scrollY / 1200).clamp(0.86, 1.0);
-                    return Transform.translate(
-                      offset: Offset(0, scrollY * 0.30),
-                      child: Transform.scale(
-                        scale: collapse,
-                        child: child,
-                      ),
-                    );
-                  },
+                child: ClipRect(
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _verticalScrollN,
+                    child: heroWidget,
+                    builder: (_, scrollY, child) {
+                      if (scrollY <= 1.0) return child!;
+                      final collapse = (1.0 - scrollY / 1500).clamp(0.88, 1.0);
+                      return Transform.translate(
+                        offset: Offset(0, scrollY * 0.14),
+                        child: Transform.scale(
+                          scale: collapse,
+                          child: child,
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
 
-            // Rising Content Sheet with smooth gradient top blend (no sharp glow cut)
+            // Opaque Rising Content Sheet cleanly below Hero Carousel (prevents overlap)
             SliverToBoxAdapter(
               child: Container(
-                margin: const EdgeInsets.only(top: 4),
-                padding: const EdgeInsets.only(top: 26, bottom: 118),
+                margin: const EdgeInsets.only(top: 10),
+                padding: const EdgeInsets.only(top: 18, bottom: 118),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      CineAuraTheme.obsidian.withValues(alpha: 0.0),
-                      CineAuraTheme.obsidian.withValues(alpha: 0.88),
-                      CineAuraTheme.obsidian,
-                    ],
-                    stops: const [0.0, 0.09, 0.22],
+                  color: CineAuraTheme.obsidian,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(24),
+                  ),
+                  border: Border(
+                    top: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.06),
+                    ),
                   ),
                 ),
                 child: Column(
@@ -388,12 +401,12 @@ class _HomeScreenState extends State<HomeScreen> {
               HapticFeedback.selectionClick();
               setState(() {
                 _selectedCategory = cat;
+                _savedHeroPage = 0;
                 _activeHeroIdxN.value = 0;
-                _heroPageOffsetN.value = 0.0;
                 if (_heroPageCtrl.hasClients) {
                   _heroPageCtrl.animateToPage(
                     0,
-                    duration: const Duration(milliseconds: 350),
+                    duration: const Duration(milliseconds: 320),
                     curve: Curves.easeOutCubic,
                   );
                 }
@@ -448,12 +461,31 @@ class _HomeScreenState extends State<HomeScreen> {
       380.0,
     );
 
+    final safeSaved = _savedHeroPage.clamp(0, heroList.length - 1);
+    if (_activeHeroIdxN.value != safeSaved) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _activeHeroIdxN.value != safeSaved) {
+          _activeHeroIdxN.value = safeSaved;
+        }
+      });
+    }
+
     return Column(
       children: [
         SizedBox(
-          height: heroHeight,
+          height: heroHeight + 18,
           child: PageView.builder(
+            key: PageStorageKey<String>(
+              'hero_${_selectedCategory.name}_${_releaseFilter.name}',
+            ),
             controller: _heroPageCtrl,
+            clipBehavior: Clip.none,
+            onPageChanged: (idx) {
+              _savedHeroPage = idx;
+              if (_activeHeroIdxN.value != idx) {
+                _activeHeroIdxN.value = idx;
+              }
+            },
             itemCount: heroList.length,
             itemBuilder: (context, index) {
               final title = heroList[index];
@@ -464,10 +496,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Hero(
                     tag: 'poster_${title.id}',
                     child: Container(
-                      margin: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 12,
-                      ),
+                      margin: const EdgeInsets.fromLTRB(4, 10, 4, 20),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(24),
                         border: Border.all(
@@ -650,15 +679,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               );
 
-              return ValueListenableBuilder<double>(
-                valueListenable: _heroPageOffsetN,
+              return AnimatedBuilder(
+                animation: _heroPageCtrl,
                 child: staticCard,
-                builder: (_, pageOffset, cardChild) {
-                  final delta = index - pageOffset;
-                  final absDelta = delta.abs().clamp(0.0, 2.0);
-                  final scale = (1.0 - absDelta * 0.10).clamp(0.85, 1.0);
-                  final arcDropY = absDelta * absDelta * 16.0;
-                  final rotZ = delta * 0.10;
+                builder: (_, cardChild) {
+                  final pageOffset = _currentHeroPage();
+                  final delta = (index - pageOffset).clamp(-1.4, 1.4);
+                  final absDelta = delta.abs();
+                  final scale = (1.0 - absDelta * 0.09).clamp(0.86, 1.0);
+                  final arcDropY = absDelta * absDelta * 12.0;
+                  final rotZ = delta * 0.085;
+                  if (absDelta <= 0.002) return cardChild!;
                   final matrix = Matrix4.identity()
                     ..translateByDouble(0.0, arcDropY, 0.0, 1.0)
                     ..rotateZ(rotZ)
@@ -673,27 +704,31 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         ValueListenableBuilder<int>(
           valueListenable: _activeHeroIdxN,
-          builder: (_, activeIndex, _) => Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(heroList.length, (i) {
-              final active = i == activeIndex;
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                width: active ? 22 : 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color:
-                      active ? Colors.white : Colors.white.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(99),
-                ),
-              );
-            }),
-          ),
+          builder: (_, activeIndex, _) {
+            final safeDot = activeIndex.clamp(0, heroList.length - 1);
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(heroList.length, (i) {
+                final active = i == safeDot;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: active ? 22 : 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color:
+                        active ? Colors.white : Colors.white.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                );
+              }),
+            );
+          },
         ),
+        const SizedBox(height: 6),
       ],
     );
   }
@@ -709,7 +744,11 @@ class _HomeScreenState extends State<HomeScreen> {
             child: GestureDetector(
               onTap: () {
                 HapticFeedback.selectionClick();
-                setState(() => _releaseFilter = filter);
+                setState(() {
+                  _releaseFilter = filter;
+                  _savedHeroPage = 0;
+                  _activeHeroIdxN.value = 0;
+                });
                 if (_heroPageCtrl.hasClients) {
                   _heroPageCtrl.jumpToPage(0);
                 }
