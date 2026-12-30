@@ -238,15 +238,19 @@
           <div style="margin-top:14px;padding-top:12px;border-top:1px dashed rgba(255,255,255,0.14)">
             <div class="row" style="justify-content:space-between;margin-bottom:6px">
               <span style="font-size:12px;font-weight:800;color:var(--gold)">⚡ Free 1080p / 4K Direct Source (Zero 360p Compression — R2 / PC Folder)</span>
-              <button class="btn-ghost" style="padding:5px 10px;font-size:11.5px" onclick="loadLocalMediaFiles()">↻ Scan PC Folder</button>
+              <div class="row" style="gap:6px">
+                <button id="startTunnelBtn" class="btn-primary" style="padding:5px 10px;font-size:11.5px" onclick="startFreeTunnel()">▶ Start Free Tunnel</button>
+                <button class="btn-ghost" style="padding:5px 10px;font-size:11.5px" onclick="loadLocalMediaFiles()">↻ Scan PC Folder</button>
+              </div>
             </div>
             <div class="row wrap">
-              <input id="localMediaDir" style="flex:1;min-width:170px" placeholder="PC Movie Folder (e.g. C:\Users\INET\Videos)" />
-              <input id="localTunnelUrl" style="flex:1;min-width:200px" placeholder="Cloudflare Tunnel or R2 Base URL (https://...)" />
+              <input id="localMediaDir" style="flex:1;min-width:170px" placeholder="PC Movie Folder (e.g. C:\Users\INET\Desktop)" />
+              <input id="localTunnelUrl" style="flex:1;min-width:200px" placeholder="Click ▶ Start Free Tunnel (or paste R2 URL)" />
               <button class="btn-ghost" onclick="saveLocalMediaConfig()">Apply</button>
             </div>
+            <div id="tunnelStatusLine" style="font-size:11.5px;color:var(--muted);margin-top:6px"></div>
             <div id="localMediaList" class="gcore-strip" style="margin-top:8px;margin-bottom:0">
-              <div style="font-size:11.5px;color:var(--muted)">Paste Cloudflare Tunnel URL (free: <code>cloudflared tunnel --url http://127.0.0.1:8787</code>) or Cloudflare R2 URL to stream original 1080p/4K MP4 &amp; MKV at full sharpness.</div>
+              <div style="font-size:11.5px;color:var(--muted)">Click <b>▶ Start Free Tunnel</b> once above, then tap any movie below!</div>
             </div>
           </div>
         </div>
@@ -573,7 +577,8 @@
     function cleanFilenameForSearch(raw) {
       let s = (raw || '').trim();
       s = s.replace(/\.(mkv|mp4|mov|avi|webm|m3u8|ts)$/i, '');
-      s = s.replace(/[._]+/g, ' ');
+      s = s.replace(/\b([A-Za-z])\.([A-Za-z])\.([A-Za-z])\b/g, '$1$2$3');
+      s = s.replace(/[._-]+/g, ' ');
       s = s.replace(/\s+\b(2160p|1080p|720p|480p|360p|4k|uhd|hdr|web-?dl|webrip|hdrip|bluray|brrip|bdrip|dvdrip|hdts|hdtc|camrip|hdcam|pre-?dvd|jhs|ds4k|amzn|nf|hs|jc|zee5|sonyliv|voot|mx|hindi(?:[\s-]*(?:dubbed|dub|multi))?|multi(?:[\s-]*audio)?|dual[\s-]*audio|ddp\d*|aac\d*|esub|msub|x264|x265|hevc|hdhub4u)\b.*$/i, '');
       return s.replace(/\s+/g, ' ').trim();
     }
@@ -947,16 +952,62 @@
       await loadLocalMediaFiles();
     }
 
+    async function startFreeTunnel() {
+      const btn = document.getElementById('startTunnelBtn');
+      const st = document.getElementById('tunnelStatusLine');
+      btn.disabled = true;
+      btn.textContent = 'Starting Tunnel...';
+      st.style.color = 'var(--gold)';
+      st.textContent = 'Connecting free Cloudflare Tunnel (approx 5-10 sec)...';
+      try {
+        const res = await fetch('/api/local-media/start-tunnel', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+        const data = await res.json();
+        if (data.ok && data.tunnelUrl) {
+          document.getElementById('localTunnelUrl').value = data.tunnelUrl;
+          localStorage.setItem('ca_tunnel_url', data.tunnelUrl);
+          st.style.color = '#6ee7b7';
+          st.textContent = `Tunnel LIVE: ${data.tunnelUrl} — Ab movie card click kari ne Publish karo!`;
+          // If a /media/ URL was already selected from a dead tunnel, update its base host.
+          const curStream = document.getElementById('streamUrl').value.trim();
+          const m = curStream.match(/^https?:\/\/[^/]+(\/media\/.+)$/);
+          if (m) {
+            document.getElementById('streamUrl').value = data.tunnelUrl + m[1];
+          }
+          await loadLocalMediaFiles();
+        } else {
+          st.style.color = '#fca5a5';
+          st.textContent = `Tunnel error: ${data.error || 'Failed to start cloudflared'}`;
+        }
+      } catch (e) {
+        st.style.color = '#fca5a5';
+        st.textContent = `Tunnel failed: ${e}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '▶ Start Free Tunnel';
+      }
+    }
+
     async function loadLocalMediaFiles() {
       const list = document.getElementById('localMediaList');
+      const st = document.getElementById('tunnelStatusLine');
       const res = await fetch('/api/local-media/list');
       const data = await res.json();
       if (data.dir && !document.getElementById('localMediaDir').value) {
         document.getElementById('localMediaDir').value = data.dir;
       }
-      const savedTunnel = localStorage.getItem('ca_tunnel_url') || data.tunnelUrl || '';
-      if (savedTunnel && !document.getElementById('localTunnelUrl').value) {
-        document.getElementById('localTunnelUrl').value = savedTunnel;
+      if (data.tunnelRunning && data.tunnelUrl) {
+        document.getElementById('localTunnelUrl').value = data.tunnelUrl;
+        localStorage.setItem('ca_tunnel_url', data.tunnelUrl);
+        st.style.color = '#6ee7b7';
+        st.textContent = `Tunnel LIVE: ${data.tunnelUrl}`;
+      } else {
+        const curTunnel = document.getElementById('localTunnelUrl').value.trim();
+        if (!curTunnel) {
+          st.style.color = 'var(--gold)';
+          st.textContent = data.cloudflaredInstalled
+            ? 'Tunnel Stopped — Click "▶ Start Free Tunnel" above before publishing!'
+            : 'Paste Cloudflare R2 URL above.';
+        }
       }
       const files = data.files || [];
       if (!files.length) {

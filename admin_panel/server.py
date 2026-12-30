@@ -5,8 +5,12 @@ import http.client
 import json
 import os
 import re
+import shutil
 import socket
 import ssl
+import subprocess
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -21,10 +25,86 @@ HOST = os.environ.get("HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.
 _DOH_IP_CACHE = None
 _AUTH_SESSION = {"access_token": None, "refresh_token": None, "email": None}
 _VIDEO_EXTS = (".mp4", ".mkv", ".mov", ".webm", ".m4v")
+
+
+def _default_media_dir():
+    home = os.path.expanduser("~")
+    videos = os.path.join(home, "Videos")
+    desktop = os.path.join(home, "Desktop")
+    for folder in (videos, desktop):
+        if os.path.isdir(folder):
+            try:
+                if any(os.path.splitext(fn)[1].lower() in _VIDEO_EXTS for fn in os.listdir(folder)):
+                    return folder
+            except OSError:
+                pass
+    return videos if os.path.isdir(videos) else desktop
+
+
 _LOCAL_MEDIA_STATE = {
-    "dir": os.path.join(os.path.expanduser("~"), "Videos"),
+    "dir": _default_media_dir(),
     "tunnel_url": "",
 }
+_TUNNEL_PROC = None
+_TUNNEL_LOCK = threading.Lock()
+
+
+def find_cloudflared_exe():
+    direct = shutil.which("cloudflared")
+    if direct:
+        return direct
+    for cand in (
+        os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "cloudflared", "cloudflared.exe"),
+        os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), "cloudflared", "cloudflared.exe"),
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Links", "cloudflared.exe"),
+    ):
+        if cand and os.path.isfile(cand):
+            return cand
+    return None
+
+
+def start_free_tunnel():
+    global _TUNNEL_PROC
+    with _TUNNEL_LOCK:
+        if _TUNNEL_PROC and _TUNNEL_PROC.poll() is None and _LOCAL_MEDIA_STATE.get("tunnel_url"):
+            return True, _LOCAL_MEDIA_STATE["tunnel_url"]
+        exe = find_cloudflared_exe()
+        if not exe:
+            return False, "cloudflared not found on this PC"
+        if _TUNNEL_PROC and _TUNNEL_PROC.poll() is None:
+            try:
+                _TUNNEL_PROC.terminate()
+            except Exception:
+                pass
+        _TUNNEL_PROC = subprocess.Popen(
+            [exe, "tunnel", "--url", f"http://127.0.0.1:{PORT}", "--no-autoupdate"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        found_url = None
+        deadline = time.time() + 16.0
+        while time.time() < deadline and _TUNNEL_PROC.poll() is None:
+            line = _TUNNEL_PROC.stdout.readline()
+            if not line:
+                continue
+            m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line, re.IGNORECASE)
+            if m:
+                found_url = m.group(0).rstrip("/")
+                _LOCAL_MEDIA_STATE["tunnel_url"] = found_url
+                break
+        if found_url:
+            def _drain():
+                try:
+                    for _ in _TUNNEL_PROC.stdout:
+                        pass
+                except Exception:
+                    pass
+            threading.Thread(target=_drain, daemon=True).start()
+            return True, found_url
+        return False, "Timed out waiting for trycloudflare.com URL"
 
 ENV_KEYS = (
     "TMDB_API_KEY",
@@ -137,7 +217,9 @@ def tmdb_get(path_and_query, env):
 def clean_title_for_tmdb(raw):
     s = (raw or "").strip()
     s = re.sub(r"\.(mkv|mp4|mov|avi|webm|m3u8|ts)$", "", s, flags=re.IGNORECASE)
-    s = re.sub(r"[._]+", " ", s)
+    # Join dotted acronyms like K.G.F -> KGF before replacing dots/underscores.
+    s = re.sub(r"\b([A-Za-z])\.([A-Za-z])\.([A-Za-z])\b", r"\1\2\3", s)
+    s = re.sub(r"[._-]+", " ", s)
     s = re.sub(
         r"\s+\b(2160p|1080p|720p|480p|360p|4k|uhd|hdr|web-?dl|webrip|hdrip|bluray|brrip|bdrip|dvdrip|hdts|hdtc|camrip|hdcam|pre-?dvd|jhs|ds4k|amzn|nf|hs|jc|zee5|sonyliv|voot|mx|hindi(?:[\s-]*(?:dubbed|dub|multi))?|multi(?:[\s-]*audio)?|dual[\s-]*audio|ddp\d*|aac\d*|esub|msub|x264|x265|hevc|hdhub4u)\b.*$",
         "",
@@ -343,6 +425,8 @@ def verify_stream_url_live(url):
             last_err = str(e)
             if method == "GET":
                 continue
+            if "11001" in last_err or "getaddrinfo" in last_err:
+                return False, "Tunnel URL unreachable (cloudflared stopped?). Click 'Start Free Tunnel' first!"
             return False, last_err
     return False, last_err
 
@@ -640,11 +724,14 @@ class AdminHandler(BaseHTTPRequestHandler):
                         )
                     if len(files) >= 120:
                         break
+            tunnel_running = bool(_TUNNEL_PROC and _TUNNEL_PROC.poll() is None)
             self._send_json(
                 200,
                 {
                     "dir": media_dir,
                     "tunnelUrl": _LOCAL_MEDIA_STATE.get("tunnel_url", ""),
+                    "tunnelRunning": tunnel_running,
+                    "cloudflaredInstalled": bool(find_cloudflared_exe()),
                     "files": files,
                 },
             )
@@ -750,6 +837,14 @@ class AdminHandler(BaseHTTPRequestHandler):
 
         if not self._is_panel_unlocked(env):
             self._send_json(401, {"ok": False, "message": "Panel locked. Unlock first."})
+            return
+
+        if parsed.path == "/api/local-media/start-tunnel":
+            ok, result = start_free_tunnel()
+            if ok:
+                self._send_json(200, {"ok": True, "tunnelUrl": result})
+            else:
+                self._send_json(500, {"ok": False, "error": result})
             return
 
         if parsed.path == "/api/local-media/config":
