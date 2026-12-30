@@ -10,6 +10,7 @@ import 'package:movie_app/core/services/vault_crypto_service.dart';
 import 'package:movie_app/features/detail/detail_screen.dart';
 import 'package:movie_app/features/player/custom_video_player_screen.dart';
 import 'package:movie_app/models/media_title.dart';
+import 'package:movie_app/widgets/star_film_reel_section.dart';
 import 'package:movie_app/widgets/vip_drop_radar_banner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -860,4 +861,68 @@ void main() {
       equals(3),
     );
   });
+
+  testWidgets(
+    'StarFilmReelSection replaces Continue Watching and deals actor movies on tap',
+    (WidgetTester tester) async {
+      const vash = MediaTitle(
+        id: 'guj_vash',
+        title: 'VASH',
+        tagline: '',
+        overview: '',
+        category: MediaCategory.gujarati,
+        languageLabel: 'Gujarati',
+        releaseYear: 2023,
+        rating: 8.5,
+        runtimeMinutes: 116,
+        posterUrl: '',
+        backdropUrl: '',
+        ambientColor: Color(0xFFF59E0B),
+        genres: ['Gujarati', 'Thriller'],
+        streamUrl: 'https://cdn.example.com/vash.m3u8',
+        cast: [
+          CastMember(
+            name: 'Malhar Thakar',
+            character: 'Dev',
+            profileUrl: '',
+          ),
+        ],
+      );
+
+      MediaTitle? opened;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: StarFilmReelSection(
+                selectedCategory: MediaCategory.gujarati,
+                catalog: const [vash],
+                onOpenDetail: (t) => opened = t,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Continue Watching'), findsNothing);
+      expect(find.text('Popular Gujarati Stars'), findsOneWidget);
+      expect(find.text('Malhar Thakar'), findsOneWidget);
+      expect(find.text('Puja Joshi'), findsOneWidget);
+
+      await tester.tap(find.text('Malhar Thakar'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Malhar Thakar • Movies & Series'), findsOneWidget);
+      expect(find.text('VASH'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('VASH'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('VASH'));
+      await tester.pump();
+      expect(opened?.id, equals('guj_vash'));
+    },
+  );
 }

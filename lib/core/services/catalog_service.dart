@@ -1812,6 +1812,446 @@ class CatalogService {
     }
   }
 
+  static const List<StarProfile> _starRegistry = [
+    // Gujarati Cinema Stars
+    StarProfile(
+      id: 'star_malhar',
+      name: 'Malhar Thakar',
+      roleLabel: 'Gujarati Star',
+      category: MediaCategory.gujarati,
+      accentColor: Color(0xFFF59E0B),
+    ),
+    StarProfile(
+      id: 'star_puja',
+      name: 'Puja Joshi',
+      roleLabel: 'Gujarati Actress',
+      category: MediaCategory.gujarati,
+      accentColor: Color(0xFFEC4899),
+    ),
+    StarProfile(
+      id: 'star_yash_soni',
+      name: 'Yash Soni',
+      roleLabel: 'Gujarati Star',
+      category: MediaCategory.gujarati,
+      accentColor: Color(0xFF06B6D4),
+    ),
+    StarProfile(
+      id: 'star_janki',
+      name: 'Janki Bodiwala',
+      roleLabel: 'Gujarati Actress',
+      category: MediaCategory.gujarati,
+      accentColor: Color(0xFF8B5CF6),
+    ),
+    StarProfile(
+      id: 'star_siddharth',
+      name: 'Siddharth Randeria',
+      roleLabel: 'Gujarati Legend',
+      category: MediaCategory.gujarati,
+      accentColor: Color(0xFFF59E0B),
+    ),
+    StarProfile(
+      id: 'star_aarohi',
+      name: 'Aarohi Patel',
+      roleLabel: 'Gujarati Actress',
+      category: MediaCategory.gujarati,
+      accentColor: Color(0xFFEC4899),
+    ),
+    // Bollywood Stars
+    StarProfile(
+      id: 'star_srk',
+      name: 'Shah Rukh Khan',
+      roleLabel: 'Bollywood Icon',
+      category: MediaCategory.bollywood,
+      accentColor: Color(0xFFEF4444),
+    ),
+    StarProfile(
+      id: 'star_shraddha',
+      name: 'Shraddha Kapoor',
+      roleLabel: 'Bollywood Actress',
+      category: MediaCategory.bollywood,
+      accentColor: Color(0xFFEC4899),
+    ),
+    StarProfile(
+      id: 'star_kartik',
+      name: 'Kartik Aaryan',
+      roleLabel: 'Bollywood Star',
+      category: MediaCategory.bollywood,
+      accentColor: Color(0xFFF59E0B),
+    ),
+    StarProfile(
+      id: 'star_vicky',
+      name: 'Vicky Kaushal',
+      roleLabel: 'Bollywood Star',
+      category: MediaCategory.bollywood,
+      accentColor: Color(0xFF10B981),
+    ),
+    StarProfile(
+      id: 'star_deepika',
+      name: 'Deepika Padukone',
+      roleLabel: 'Bollywood Actress',
+      category: MediaCategory.bollywood,
+      accentColor: Color(0xFF8B5CF6),
+    ),
+    // South Movies Stars (Hindi Dubbed)
+    StarProfile(
+      id: 'star_allu',
+      name: 'Allu Arjun',
+      roleLabel: 'South • Hindi',
+      category: MediaCategory.south,
+      accentColor: Color(0xFF10B981),
+    ),
+    StarProfile(
+      id: 'star_prabhas',
+      name: 'Prabhas',
+      roleLabel: 'South • Hindi',
+      category: MediaCategory.south,
+      accentColor: Color(0xFFF59E0B),
+    ),
+    StarProfile(
+      id: 'star_yash_kgf',
+      name: 'Yash',
+      roleLabel: 'South • Hindi',
+      category: MediaCategory.south,
+      accentColor: Color(0xFFEF4444),
+    ),
+    StarProfile(
+      id: 'star_rashmika',
+      name: 'Rashmika Mandanna',
+      roleLabel: 'South Actress',
+      category: MediaCategory.south,
+      accentColor: Color(0xFFEC4899),
+    ),
+    // Indian Web Series Stars
+    StarProfile(
+      id: 'star_pankaj',
+      name: 'Pankaj Tripathi',
+      roleLabel: 'Indian Series',
+      category: MediaCategory.webSeries,
+      accentColor: Color(0xFF06B6D4),
+    ),
+    StarProfile(
+      id: 'star_jitendra',
+      name: 'Jitendra Kumar',
+      roleLabel: 'Indian Series',
+      category: MediaCategory.webSeries,
+      accentColor: Color(0xFF10B981),
+    ),
+    StarProfile(
+      id: 'star_manoj',
+      name: 'Manoj Bajpayee',
+      roleLabel: 'Indian Series',
+      category: MediaCategory.webSeries,
+      accentColor: Color(0xFF8B5CF6),
+    ),
+    // Hollywood Stars
+    StarProfile(
+      id: 'star_tom',
+      name: 'Tom Cruise',
+      roleLabel: 'Hollywood Star',
+      category: MediaCategory.hollywood,
+      accentColor: Color(0xFF8B5CF6),
+    ),
+    StarProfile(
+      id: 'star_rdj',
+      name: 'Robert Downey Jr.',
+      roleLabel: 'Hollywood Star',
+      category: MediaCategory.hollywood,
+      accentColor: Color(0xFFEF4444),
+    ),
+  ];
+
+  final Map<String, ({int personId, String profileUrl})> _personProfileCache =
+      {};
+  final Map<String, List<MediaTitle>> _actorFilmographyCache = {};
+
+  /// Returns popular stars ordered cleanly for [category] (interleaving all
+  /// industries when `MediaCategory.all` is active).
+  List<StarProfile> getSeededStars(MediaCategory category) {
+    final base = category == MediaCategory.all
+        ? _interleavedAllStars()
+        : _starRegistry.where((s) => s.category == category).toList();
+    return base.map((s) {
+      final cached = _personProfileCache[s.name];
+      return cached == null
+          ? s
+          : s.copyWith(
+              tmdbPersonId: cached.personId,
+              profileUrl: cached.profileUrl,
+            );
+    }).toList();
+  }
+
+  List<StarProfile> _interleavedAllStars() {
+    const order = [
+      MediaCategory.gujarati,
+      MediaCategory.bollywood,
+      MediaCategory.south,
+      MediaCategory.webSeries,
+      MediaCategory.hollywood,
+    ];
+    final buckets = {
+      for (final c in order)
+        c: _starRegistry.where((s) => s.category == c).toList(),
+    };
+    final out = <StarProfile>[];
+    final maxLen = buckets.values.fold<int>(
+      0,
+      (m, list) => list.length > m ? list.length : m,
+    );
+    for (var i = 0; i < maxLen; i++) {
+      for (final c in order) {
+        final list = buckets[c]!;
+        if (i < list.length) out.add(list[i]);
+      }
+    }
+    return out;
+  }
+
+  /// Hydrates real TMDB portrait photos (`profileUrl`) for popular stars.
+  Future<List<StarProfile>> fetchPopularStars(MediaCategory category) async {
+    final seeded = getSeededStars(category);
+    if (!AppConfig.hasTmdb) return seeded;
+
+    final missing =
+        seeded.where((s) => !_personProfileCache.containsKey(s.name)).toList();
+    if (missing.isEmpty) return seeded;
+
+    try {
+      final client = await _getTmdbClient();
+      const batchSize = 6;
+      for (var i = 0; i < missing.length; i += batchSize) {
+        final chunk = missing.sublist(
+          i,
+          i + batchSize > missing.length ? missing.length : i + batchSize,
+        );
+        await Future.wait(chunk.map((star) async {
+          try {
+            final resp = await client.get<Map<String, dynamic>>(
+              '${AppConfig.tmdbBaseUrl}/search/person',
+              queryParameters: {
+                if (AppConfig.tmdbApiKey.isNotEmpty)
+                  'api_key': AppConfig.tmdbApiKey,
+                'query': star.name,
+                'include_adult': false,
+              },
+            );
+            final results =
+                (resp.data?['results'] as List<dynamic>?) ?? const [];
+            for (final raw in results) {
+              final r = raw as Map<String, dynamic>;
+              final profile = r['profile_path'] as String?;
+              final pid = (r['id'] as num?)?.toInt() ?? 0;
+              if (profile != null && profile.isNotEmpty) {
+                _personProfileCache[star.name] = (
+                  personId: pid,
+                  profileUrl: '${AppConfig.tmdbProfileBase}$profile',
+                );
+                break;
+              }
+            }
+          } catch (_) {}
+        }));
+      }
+    } catch (_) {}
+
+    return getSeededStars(category);
+  }
+
+  /// Fetches an actor/actress's movies & Indian web series from TMDB
+  /// `combined_credits`, preferring live Supabase 4K entries when matched by `tmdbId`.
+  Future<List<MediaTitle>> fetchActorFilmography(
+    StarProfile star,
+    List<MediaTitle> currentCatalog,
+  ) async {
+    final byTmdb = <int, MediaTitle>{};
+    for (final m in currentCatalog) {
+      if (m.tmdbId != null) {
+        final prev = byTmdb[m.tmdbId!];
+        if (prev == null || (!prev.hasFullMovieVideo && m.hasFullMovieVideo)) {
+          byTmdb[m.tmdbId!] = m;
+        }
+      }
+    }
+
+    final cached = _actorFilmographyCache[star.name];
+    if (cached != null && cached.isNotEmpty) {
+      return cached
+          .map((m) => (m.tmdbId != null ? byTmdb[m.tmdbId!] : null) ?? m)
+          .toList();
+    }
+
+    final out = <MediaTitle>[];
+    final seenTmdb = <int>{};
+
+    if (AppConfig.hasTmdb) {
+      try {
+        final client = await _getTmdbClient();
+        var pid = star.tmdbPersonId;
+        if (pid <= 0) {
+          final cachedPerson = _personProfileCache[star.name];
+          if (cachedPerson != null && cachedPerson.personId > 0) {
+            pid = cachedPerson.personId;
+          } else {
+            final sResp = await client.get<Map<String, dynamic>>(
+              '${AppConfig.tmdbBaseUrl}/search/person',
+              queryParameters: {
+                if (AppConfig.tmdbApiKey.isNotEmpty)
+                  'api_key': AppConfig.tmdbApiKey,
+                'query': star.name,
+                'include_adult': false,
+              },
+            );
+            final hits = (sResp.data?['results'] as List<dynamic>?) ?? const [];
+            if (hits.isNotEmpty) {
+              final first = hits.first as Map<String, dynamic>;
+              pid = (first['id'] as num?)?.toInt() ?? 0;
+              final prof = first['profile_path'] as String?;
+              if (pid > 0 && prof != null) {
+                _personProfileCache[star.name] = (
+                  personId: pid,
+                  profileUrl: '${AppConfig.tmdbProfileBase}$prof',
+                );
+              }
+            }
+          }
+        }
+
+        if (pid > 0) {
+          final cResp = await client.get<Map<String, dynamic>>(
+            '${AppConfig.tmdbBaseUrl}/person/$pid/combined_credits',
+            queryParameters: {
+              if (AppConfig.tmdbApiKey.isNotEmpty)
+                'api_key': AppConfig.tmdbApiKey,
+            },
+          );
+          final rawCast =
+              (cResp.data?['cast'] as List<dynamic>?) ?? const [];
+          final filtered = rawCast
+              .whereType<Map<String, dynamic>>()
+              .where((c) {
+                final poster = c['poster_path'] as String?;
+                if (poster == null || poster.isEmpty) return false;
+                if (c['adult'] == true) return false;
+                final genres = (c['genre_ids'] as List<dynamic>?) ?? const [];
+                if (genres.any(
+                  (g) => const [10762, 10763, 10764, 10766, 10767].contains(g),
+                )) {
+                  return false;
+                }
+                final lang =
+                    ((c['original_language'] as String?) ?? '').toLowerCase();
+                return const {'gu', 'hi', 'en', 'te', 'ta', 'kn', 'ml'}
+                    .contains(lang);
+              })
+              .toList()
+            ..sort((a, b) {
+              final popB = (b['popularity'] as num?)?.toDouble() ?? 0.0;
+              final popA = (a['popularity'] as num?)?.toDouble() ?? 0.0;
+              return popB.compareTo(popA);
+            });
+
+          final now = DateTime.now();
+          final today = DateTime(now.year, now.month, now.day);
+
+          for (final m in filtered) {
+            final tid = (m['id'] as num?)?.toInt();
+            if (tid == null || tid <= 0 || !seenTmdb.add(tid)) continue;
+
+            final catalogMatch = byTmdb[tid];
+            if (catalogMatch != null) {
+              out.add(catalogMatch);
+            } else {
+              final isSeries = m['media_type'] == 'tv';
+              final origLang =
+                  ((m['original_language'] as String?) ?? 'hi').toLowerCase();
+              final MediaCategory cat;
+              final String langDisplay;
+              if (isSeries) {
+                cat = MediaCategory.webSeries;
+                langDisplay =
+                    origLang == 'gu'
+                        ? 'Gujarati'
+                        : (origLang == 'en' ? 'Hindi • English' : 'Hindi');
+              } else if (origLang == 'gu') {
+                cat = MediaCategory.gujarati;
+                langDisplay = 'Gujarati';
+              } else if (origLang == 'hi') {
+                cat = MediaCategory.bollywood;
+                langDisplay = 'Hindi';
+              } else if (const {'te', 'ta', 'kn', 'ml'}.contains(origLang)) {
+                cat = MediaCategory.south;
+                langDisplay = 'Hindi Dubbed';
+              } else {
+                cat = MediaCategory.hollywood;
+                langDisplay = 'Hindi Dubbed • English';
+              }
+
+              final poster = m['poster_path'] as String;
+              final backdrop = m['backdrop_path'] as String?;
+              final rawTitle =
+                  (m['title'] as String?) ?? (m['name'] as String?) ?? '';
+              if (rawTitle.trim().isEmpty) continue;
+              final rawDate =
+                  (m['release_date'] as String?) ??
+                  (m['first_air_date'] as String?) ??
+                  '';
+              final parsedDate =
+                  rawDate.isNotEmpty ? DateTime.tryParse(rawDate) : null;
+              final upcoming = parsedDate != null &&
+                  DateTime(parsedDate.year, parsedDate.month, parsedDate.day)
+                      .isAfter(today);
+
+              out.add(
+                MediaTitle(
+                  id: 'tmdb_${isSeries ? 'tv' : 'mv'}_$tid',
+                  tmdbId: tid,
+                  title: rawTitle.toUpperCase(),
+                  tagline: 'Starring ${star.name}',
+                  overview: (m['overview'] as String?)?.isNotEmpty == true
+                      ? m['overview'] as String
+                      : '${star.name} featured title.',
+                  category: cat,
+                  languageLabel: langDisplay,
+                  releaseYear: parsedDate?.year ?? 2025,
+                  rating: ((m['vote_average'] as num?)?.toDouble()) ?? 0.0,
+                  runtimeMinutes: isSeries ? 45 : 132,
+                  posterUrl: '${AppConfig.tmdbImageBase}$poster',
+                  backdropUrl: backdrop != null
+                      ? '${AppConfig.tmdbBackdropBase}$backdrop'
+                      : '${AppConfig.tmdbImageBase}$poster',
+                  ambientColor: star.accentColor,
+                  genres: [cat.label, langDisplay],
+                  streamUrl: '',
+                  hasFullMovieVideo: false,
+                  isSeries: isSeries,
+                  isUpcoming: upcoming,
+                  isJustReleased: !upcoming,
+                  releaseDate: parsedDate,
+                ),
+              );
+            }
+            if (out.length >= 16) break;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Also include any offline/catalog match citing this actor in preloaded cast
+    final lowerName = star.name.toLowerCase();
+    for (final m in currentCatalog) {
+      if (m.tmdbId != null && seenTmdb.contains(m.tmdbId)) continue;
+      if (m.cast.any((c) => c.name.toLowerCase() == lowerName)) {
+        if (m.tmdbId != null) seenTmdb.add(m.tmdbId!);
+        out.add(m);
+      }
+    }
+
+    if (out.isNotEmpty) {
+      _actorFilmographyCache[star.name] = out;
+    }
+    return out;
+  }
+
   static const _sampleStreams = [
     'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
     'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4',

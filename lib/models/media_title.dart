@@ -386,6 +386,38 @@ class MediaTitle {
   }
 }
 
+class StarProfile {
+  const StarProfile({
+    required this.id,
+    required this.name,
+    required this.roleLabel,
+    required this.category,
+    required this.accentColor,
+    this.tmdbPersonId = 0,
+    this.profileUrl = '',
+  });
+
+  final String id;
+  final String name;
+  final String roleLabel;
+  final MediaCategory category;
+  final Color accentColor;
+  final int tmdbPersonId;
+  final String profileUrl;
+
+  StarProfile copyWith({int? tmdbPersonId, String? profileUrl}) {
+    return StarProfile(
+      id: id,
+      name: name,
+      roleLabel: roleLabel,
+      category: category,
+      accentColor: accentColor,
+      tmdbPersonId: tmdbPersonId ?? this.tmdbPersonId,
+      profileUrl: profileUrl ?? this.profileUrl,
+    );
+  }
+}
+
 class VaultDownloadItem {
   const VaultDownloadItem({
     required this.id,

@@ -8,6 +8,7 @@ import '../../widgets/ambient_glow_background.dart';
 import '../../widgets/cinema_peek_overlay.dart';
 import '../../widgets/poster_image.dart';
 import '../../widgets/shimmer_skeleton.dart';
+import '../../widgets/star_film_reel_section.dart';
 
 /// Home Discovery screen featuring the finalized Arc Fan Hero Carousel,
 /// JioHotstar-style vertical scroll collapse with sticky frosted header,
@@ -171,10 +172,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     _buildReleaseFilterToggle(),
                     const SizedBox(height: 18),
-                    if (_releaseFilter != ReleaseStatusFilter.comingSoon) ...[
-                      _buildContinueWatchingRow(),
-                      const SizedBox(height: 22),
-                    ],
+                    StarFilmReelSection(
+                      selectedCategory: _selectedCategory,
+                      catalog: widget.catalog,
+                      onOpenDetail: widget.onOpenDetail,
+                    ),
+                    const SizedBox(height: 22),
                     if (_releaseFilter == ReleaseStatusFilter.comingSoon) ...[
                       _buildSectionTitle(
                         'Coming Soon • Release Dates',
@@ -736,123 +739,6 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         }).toList(),
       ),
-    );
-  }
-
-  Widget _buildContinueWatchingRow() {
-    final readyItems =
-        widget.catalog.where((m) => m.isFullVideoReady).take(4).toList();
-    final items = readyItems.isNotEmpty
-        ? readyItems
-        : widget.catalog.where((m) => m.isReleasedNow).take(4).toList();
-    if (items.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildSectionTitle('Continue Watching', subtitle: 'Hold card for Peek'),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 146,
-          child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            scrollDirection: Axis.horizontal,
-            itemCount: items.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
-            itemBuilder: (context, index) {
-              final title = items[index];
-              final savedFrac = PreferencesService.instance.progressFor(
-                title.id,
-              );
-              return GestureDetector(
-                onTap: () => title.isFullVideoPending
-                    ? widget.onOpenDetail(title)
-                    : widget.onPlayTitle(title),
-                onLongPress: () => _openPeek(title),
-                child: SizedBox(
-                  width: 176,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              PosterImage(
-                                url: title.posterUrl.isNotEmpty
-                                    ? title.posterUrl
-                                    : title.backdropUrl,
-                                alignment: Alignment.topCenter,
-                                memCacheWidth: 420,
-                              ),
-                              const DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      Colors.transparent,
-                                      Color(0xBB000000),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              Center(
-                                child: Container(
-                                  width: 38,
-                                  height: 38,
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.55),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.3),
-                                    ),
-                                  ),
-                                  child: const Icon(
-                                    Icons.play_arrow_rounded,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                              if (savedFrac > 0)
-                                Positioned(
-                                  left: 0,
-                                  right: 0,
-                                  bottom: 0,
-                                  child: LinearProgressIndicator(
-                                    value: savedFrac.clamp(0.02, 1.0),
-                                    minHeight: 3.5,
-                                    backgroundColor:
-                                        Colors.white.withValues(alpha: 0.2),
-                                    valueColor: const AlwaysStoppedAnimation(
-                                      CineAuraTheme.accentAmber,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        title.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
     );
   }
 
