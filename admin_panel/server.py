@@ -60,15 +60,15 @@ def _panel_cookie_token(password, env):
     return hmac.new(secret, password.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def resolve_tmdb_ip():
-    global _DOH_IP_CACHE
+def resolve_tmdb_ips():
+    candidates = []
     if _DOH_IP_CACHE:
-        return _DOH_IP_CACHE
+        candidates.append(_DOH_IP_CACHE)
     try:
         ip = socket.gethostbyname("api.themoviedb.org")
-        if ip and not ip.startswith("127.") and ip != "49.44.79.236" and ip != "0.0.0.0":
-            _DOH_IP_CACHE = ip
-            return ip
+        if ip and not ip.startswith("127.") and not ip.startswith("49.44.") and ip != "0.0.0.0":
+            if ip not in candidates:
+                candidates.append(ip)
     except Exception:
         pass
 
@@ -81,35 +81,51 @@ def resolve_tmdb_ip():
             with urllib.request.urlopen(req, timeout=6) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 for ans in data.get("Answer", []):
-                    if ans.get("type") == 1 and isinstance(ans.get("data"), str):
-                        _DOH_IP_CACHE = ans["data"]
-                        return _DOH_IP_CACHE
+                    ip = ans.get("data")
+                    if ans.get("type") == 1 and isinstance(ip, str) and ip not in candidates:
+                        candidates.append(ip)
         except Exception:
             continue
-    return None
+    return candidates or ["api.themoviedb.org"]
 
 
 def tmdb_get(path_and_query, env):
+    global _DOH_IP_CACHE
     token = (env.get("TMDB_READ_TOKEN") or "").strip()
     api_key = (env.get("TMDB_API_KEY") or "").strip()
     if api_key and "api_key=" not in path_and_query:
         sep = "&" if "?" in path_and_query else "?"
         path_and_query = f"{path_and_query}{sep}api_key={urllib.parse.quote(api_key)}"
 
-    resolved_ip = resolve_tmdb_ip() or "api.themoviedb.org"
-    ctx = ssl.create_default_context()
-    raw_sock = socket.create_connection((resolved_ip, 443), timeout=10)
-    tls_sock = ctx.wrap_socket(raw_sock, server_hostname="api.themoviedb.org")
-    conn = http.client.HTTPSConnection("api.themoviedb.org", 443, timeout=10)
-    conn.sock = tls_sock
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    conn.request("GET", f"/3{path_and_query}", headers=headers)
-    resp = conn.getresponse()
-    body = resp.read().decode("utf-8")
-    conn.close()
-    return resp.status, json.loads(body)
+
+    last_err = None
+    for target_ip in resolve_tmdb_ips():
+        conn = None
+        try:
+            ctx = ssl.create_default_context()
+            raw_sock = socket.create_connection((target_ip, 443), timeout=8)
+            tls_sock = ctx.wrap_socket(raw_sock, server_hostname="api.themoviedb.org")
+            conn = http.client.HTTPSConnection("api.themoviedb.org", 443, timeout=8)
+            conn.sock = tls_sock
+            conn.request("GET", f"/3{path_and_query}", headers=headers)
+            resp = conn.getresponse()
+            body = resp.read().decode("utf-8")
+            _DOH_IP_CACHE = target_ip
+            return resp.status, json.loads(body)
+        except Exception as e:
+            last_err = e
+            if _DOH_IP_CACHE == target_ip:
+                _DOH_IP_CACHE = None
+        finally:
+            if conn:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+    raise last_err if last_err else RuntimeError("TMDB request failed")
 
 
 def clean_title_for_tmdb(raw):
@@ -169,8 +185,23 @@ def autofill_tmdb_metadata(body, env):
                 body = dict(body)
                 body["tmdb_id"] = tmdb_id
                 tmdb_title = (d.get("title") or d.get("name") or "").strip()
-                if tmdb_title and (not title or re.search(r"\.(mkv|mp4|mov|avi)|_|(jhs|hdhub4u|hindi|ddp\d|esub|1080p|2160p|720p|web-?dl)", title, re.IGNORECASE)):
+                has_trailing_year = bool(re.match(r"^.+\s+(19\d{2}|20\d{2})$", title))
+                if tmdb_title and (not title or has_trailing_year or re.search(r"\.(mkv|mp4|mov|avi)|_|(jhs|hdhub4u|hindi|ddp\d|esub|1080p|2160p|720p|web-?dl)", title, re.IGNORECASE)):
                     body["title"] = tmdb_title
+                tmdb_rel = (d.get("release_date") or d.get("first_air_date") or "").strip()[:10]
+                if tmdb_rel and len(tmdb_rel) == 10 and not body.get("explicit_release_date"):
+                    body["release_at"] = f"{tmdb_rel}T00:00:00Z"
+                tmdb_lang = (d.get("original_language") or "").strip().lower()
+                if tmdb_lang and (not body.get("explicit_tmdb_id")):
+                    body["original_language"] = tmdb_lang
+                    if body.get("is_series"):
+                        body["category"] = "web_series"
+                    elif tmdb_lang == "gu":
+                        body["category"] = "gujarati"
+                        body["primary_lang"] = "gu"
+                    elif tmdb_lang == "hi":
+                        body["category"] = "bollywood"
+                        body["primary_lang"] = "hi"
                 if not poster and p_path:
                     body["poster_url"] = f"https://image.tmdb.org/t/p/w780{p_path}"
                 if not backdrop:
@@ -518,13 +549,47 @@ class AdminHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            body = dict(body)
+            body["explicit_tmdb_id"] = bool(body.get("tmdb_id"))
             body = autofill_tmdb_metadata(body, env)
             tmdb_id = body.get("tmdb_id")
+            clean_title = (body.get("title") or "").strip()
+
+            # Block uploading a stream URL that already belongs to another movie
+            # so a previous selection can never silently overwrite the wrong film.
+            for chk_url in (
+                (body.get("stream_url") or "").strip(),
+                (body.get("hindi_dub_url") or "").strip(),
+            ):
+                if not chk_url:
+                    continue
+                st_chk, existing_srcs = http_json(
+                    f"{sb_url}/rest/v1/video_sources?select=title_id,stream_url,titles(id,title,tmdb_id)&stream_url=eq.{urllib.parse.quote(chk_url, safe='')}",
+                    headers={"apikey": sb_key, "Authorization": headers["Authorization"]},
+                )
+                if st_chk < 400 and isinstance(existing_srcs, list):
+                    for src_row in existing_srcs:
+                        linked = src_row.get("titles") or {}
+                        other_tmdb = linked.get("tmdb_id")
+                        other_title = (linked.get("title") or "").strip()
+                        same_tmdb = tmdb_id and other_tmdb and int(tmdb_id) == int(other_tmdb)
+                        same_name = other_title and clean_title and clean_title_for_tmdb(other_title).lower() == clean_title_for_tmdb(clean_title).lower()
+                        if linked and not same_tmdb and not same_name:
+                            self._send_json(
+                                409,
+                                {
+                                    "ok": False,
+                                    "needsRlsPolicy": False,
+                                    "message": f"Video mismatch blocked! That stream URL already belongs to \"{other_title}\". Select the matching Gcore video or click '+ Clear Form' first.",
+                                },
+                            )
+                            return
+
             title_payload = {
                 "media_type": "series" if body.get("is_series") else "movie",
                 "category": body.get("category", "hollywood"),
                 "original_language": body.get("original_language", "en"),
-                "title": (body.get("title") or "").strip(),
+                "title": clean_title,
                 "tagline": body.get("tagline") or "4K Studio Stream",
                 "overview": (body.get("overview") or "").strip(),
                 "poster_url": (body.get("poster_url") or "").strip(),

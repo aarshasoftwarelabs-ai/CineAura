@@ -214,6 +214,7 @@
           <div id="gcoreList" class="gcore-strip">
             <div style="font-size:12px;color:var(--muted)">Loading your Gcore Streaming videos...</div>
           </div>
+          <div id="gcoreSelectedInfo" style="font-size:12px;color:var(--muted);margin-bottom:10px"></div>
 
           <div class="chips">
             <span class="chip active" data-src="r2_hls" onclick="setSourceType('r2_hls', this)">Gcore / R2 HLS (.m3u8)</span>
@@ -271,7 +272,7 @@
           <div class="row wrap" style="margin-top:6px">
             <div style="flex:1;min-width:150px">
               <label>Release Date (Auto Released vs Coming Soon)</label>
-              <input id="releaseDateInput" type="date" onchange="updateReleaseBadge()" />
+              <input id="releaseDateInput" type="date" onchange="updateReleaseBadge(true)" />
             </div>
             <div style="width:120px">
               <label>Quality</label>
@@ -365,6 +366,9 @@
     let isSignedIn = false;
     let isPublishing = false;
     let allPublishedRows = [];
+    let selectedGcoreName = '';
+    let selectedGcoreUrl = '';
+    let explicitReleaseDate = false;
 
     const ADMIN_SQL = `grant usage on schema public to anon, authenticated;\ngrant select on public.titles, public.seasons, public.episodes, public.video_sources to anon, authenticated;\ngrant select, insert, update, delete on public.watch_progress, public.watchlist, public.release_alerts to authenticated;\n\ndrop policy if exists "Authenticated admins can write titles" on public.titles;\ncreate policy "Authenticated admins can write titles" on public.titles for all to authenticated using (true) with check (true);\n\ndrop policy if exists "Authenticated admins can write video_sources" on public.video_sources;\ncreate policy "Authenticated admins can write video_sources" on public.video_sources for all to authenticated using (true) with check (true);\n\ngrant insert, update, delete on public.titles, public.video_sources to authenticated;`;
 
@@ -380,7 +384,8 @@
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }
 
-    function updateReleaseBadge() {
+    function updateReleaseBadge(manual = false) {
+      if (manual) explicitReleaseDate = true;
       const val = document.getElementById('releaseDateInput').value;
       const pill = document.getElementById('releaseModePill');
       if (!val || val <= todayIso()) {
@@ -497,12 +502,14 @@
           const rd = (m.release_date || m.first_air_date || '').slice(0, 10);
           if (rd.length === 10) {
             document.getElementById('releaseDateInput').value = rd;
+            explicitReleaseDate = true;
             updateReleaseBadge();
           }
           if (isSeries) setCategory('web_series');
           else if (selectedOrigLang === 'gu') setCategory('gujarati');
           else if (selectedOrigLang === 'hi') setCategory('bollywood');
           else setCategory('hollywood');
+          clearMismatchedStreamForTitle(title);
           loadTmdbDetails(m.id);
         };
         box.appendChild(div);
@@ -540,13 +547,40 @@
       }
     }
 
-    function cleanFilenameForSearch(raw) {
-      return (raw || '')
-        .replace(/\.(mkv|mp4|mov|avi|webm|m3u8|ts)$/i, '')
-        .replace(/[._]+/g, ' ')
-        .replace(/\s+\b(2160p|1080p|720p|480p|360p|4k|uhd|hdr|web-?dl|webrip|hdrip|bluray|brrip|bdrip|dvdrip|hdts|hdtc|camrip|hdcam|pre-?dvd|jhs|ds4k|amzn|nf|hs|jc|zee5|sonyliv|voot|mx|hindi(?:[\s-]*(?:dubbed|dub|multi))?|multi(?:[\s-]*audio)?|dual[\s-]*audio|ddp\d*|aac\d*|esub|msub|x264|x265|hevc|hdhub4u)\b.*$/i, '')
-        .replace(/\s+/g, ' ')
-        .trim();
+    function stripTrailingYear(raw) {
+      return (raw || '').replace(/\s+(19\d{2}|20\d{2})$/, '').trim();
+    }
+
+    function normalizedTitleTokens(raw) {
+      return stripTrailingYear(cleanFilenameForSearch(raw))
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter(w => w.length >= 2 && !['the', 'and', 'for', 'part', 'movie'].includes(w));
+    }
+
+    function titlesRoughlyMatch(a, b) {
+      const ta = normalizedTitleTokens(a);
+      const tb = normalizedTitleTokens(b);
+      if (!ta.length || !tb.length) return true;
+      const setB = new Set(tb);
+      return ta.some(t => setB.has(t));
+    }
+
+    function clearMismatchedStreamForTitle(newTitle) {
+      const curUrl = document.getElementById('streamUrl').value.trim();
+      const info = document.getElementById('gcoreSelectedInfo');
+      if (selectedGcoreName && curUrl && !titlesRoughlyMatch(newTitle, selectedGcoreName)) {
+        document.getElementById('streamUrl').value = '';
+        document.getElementById('hindiDubUrl').value = '';
+        document.getElementById('youtubeId').value = '';
+        selectedGcoreName = '';
+        selectedGcoreUrl = '';
+        if (info) {
+          info.style.color = 'var(--gold)';
+          info.textContent = `Switched movie to "${newTitle}" — previous video URL cleared so wrong movie isn't uploaded.`;
+        }
+      }
     }
 
     async function loadGcoreVideos() {
@@ -573,6 +607,7 @@
         item.innerHTML = `<div class="title">${v.name || 'Video #' + v.id}</div><div class="meta" style="color:${ready ? '#6ee7b7' : '#fca5a5'}">${ready ? 'READY • Click to use .m3u8' : 'NOT UPLOADED (status: ' + v.status + ') — Upload in Gcore first'}</div>`;
         item.onclick = () => {
           const cleaned = cleanFilenameForSearch(v.name || '');
+          const cleanBase = stripTrailingYear(cleaned);
           if (!ready) {
             const msg = document.getElementById('publishMsg');
             msg.className = 'msg err';
@@ -580,18 +615,30 @@
             return;
           }
           if (!url) return;
-          // Clear previous movie's TMDB selection so switching Gcore videos never overwrites the prior title.
-          selectedTmdbId = null;
-          selectedTmdbTitle = '';
-          selectedTagline = '';
-          selectedGenres = [];
-          selectedTrailerKey = '';
+          selectedGcoreName = v.name || cleaned;
+          selectedGcoreUrl = url;
+          const info = document.getElementById('gcoreSelectedInfo');
+          if (info) {
+            info.style.color = '#6ee7b7';
+            info.textContent = `Selected Gcore Video: ${selectedGcoreName}`;
+          }
           setSourceType('r2_hls', document.querySelector('[data-src="r2_hls"]'));
           document.getElementById('streamUrl').value = url;
-          if (cleaned) {
-            document.getElementById('titleInput').value = cleaned;
-            document.getElementById('tmdbQuery').value = cleaned;
-            searchTmdb();
+
+          // Keep already-picked TMDB card if it matches this Gcore video; otherwise clear stale TMDB & search fresh.
+          const alreadyMatchesTmdb = selectedTmdbId && selectedTmdbTitle && titlesRoughlyMatch(selectedTmdbTitle, cleaned);
+          if (!alreadyMatchesTmdb) {
+            selectedTmdbId = null;
+            selectedTmdbTitle = '';
+            selectedTagline = '';
+            selectedGenres = [];
+            selectedTrailerKey = '';
+            explicitReleaseDate = false;
+            if (cleanBase || cleaned) {
+              document.getElementById('titleInput').value = cleanBase || cleaned;
+              document.getElementById('tmdbQuery').value = cleaned;
+              searchTmdb();
+            }
           }
         };
         wrap.appendChild(item);
@@ -609,6 +656,9 @@
     function resetPublishForm(keepMsg = false) {
       selectedTmdbId = null;
       selectedTmdbTitle = '';
+      selectedGcoreName = '';
+      selectedGcoreUrl = '';
+      explicitReleaseDate = false;
       selectedRating = 8.2;
       selectedRuntime = isSeries ? 45 : 130;
       selectedTagline = '';
@@ -618,6 +668,8 @@
       document.getElementById('tmdbResults').innerHTML = '';
       document.getElementById('castPreviewWrap').style.display = 'none';
       document.getElementById('castPreview').innerHTML = '';
+      const info = document.getElementById('gcoreSelectedInfo');
+      if (info) info.textContent = '';
       document.getElementById('titleInput').value = '';
       document.getElementById('overviewInput').value = '';
       document.getElementById('posterInput').value = '';
@@ -677,6 +729,18 @@
         return;
       }
 
+      const enteredUrl = document.getElementById('streamUrl').value.trim();
+      if (
+        selectedGcoreUrl &&
+        enteredUrl === selectedGcoreUrl &&
+        selectedGcoreName &&
+        !titlesRoughlyMatch(title, selectedGcoreName)
+      ) {
+        msg.className = 'msg err';
+        msg.textContent = `Video mismatch blocked! Selected Gcore file "${selectedGcoreName}" does NOT match movie title "${title}". Please select the matching Gcore video or click + Clear Form.`;
+        return;
+      }
+
       isPublishing = true;
       btn.disabled = true;
       btn.textContent = 'Publishing...';
@@ -705,6 +769,7 @@
           rating: selectedRating,
           runtime_minutes: selectedRuntime,
           release_at: new Date(releaseDate + 'T00:00:00Z').toISOString(),
+          explicit_release_date: explicitReleaseDate,
           status,
           source_type: currentSourceType,
           stream_url: document.getElementById('streamUrl').value.trim(),
