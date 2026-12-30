@@ -254,31 +254,6 @@
           </div>
 
           <div id="r2MediaList" class="media-grid"></div>
-
-          <details style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px">
-            <summary style="cursor:pointer;font-size:12px;color:var(--muted);font-weight:600">
-              💻 Optional: Local PC Folder Test Mode (Only works while laptop stays ON) — <span id="badgeTunnel" style="color:var(--gold)">Stopped</span>
-            </summary>
-            <div style="margin-top:10px">
-              <div class="row wrap">
-                <div style="flex:1;min-width:180px">
-                  <label style="margin-top:0">PC Movie Folder</label>
-                  <input id="localMediaDir" placeholder="C:\Users\INET\Videos" />
-                </div>
-                <div style="flex:1;min-width:200px">
-                  <label style="margin-top:0">Temporary Tunnel URL</label>
-                  <input id="localTunnelUrl" placeholder="Manual PC tunnel URL" />
-                </div>
-                <div style="align-self:flex-end;display:flex;gap:6px">
-                  <button class="btn-ghost" onclick="saveLocalMediaConfig()">Apply</button>
-                  <button id="startTunnelBtn" class="btn-ghost" onclick="startFreeTunnel()">▶ Start PC Tunnel</button>
-                  <button class="btn-ghost" onclick="loadLocalMediaFiles()">↻ Scan</button>
-                </div>
-              </div>
-              <div id="tunnelStatusLine" style="font-size:11.5px;color:var(--muted);margin-top:6px"></div>
-              <div id="localMediaList" class="media-grid"></div>
-            </div>
-          </details>
         </div>
 
         <!-- Step 2: TMDB Auto-Match -->
@@ -1048,123 +1023,6 @@
       }
     }
 
-    async function startFreeTunnel() {
-      const btn = document.getElementById('startTunnelBtn');
-      const st = document.getElementById('tunnelStatusLine');
-      const badge = document.getElementById('badgeTunnel');
-      btn.disabled = true;
-      btn.textContent = 'Connecting...';
-      st.style.color = 'var(--gold)';
-      st.textContent = 'Starting live HTTPS tunnel (approx 3-6 sec)...';
-      try {
-        const res = await fetch('/api/local-media/start-tunnel', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
-        const data = await res.json();
-        if (data.ok && data.tunnelUrl) {
-          document.getElementById('localTunnelUrl').value = data.tunnelUrl;
-          badge.textContent = 'Tunnel: LIVE';
-          badge.className = 'pill ok';
-          st.style.color = '#6ee7b7';
-          st.textContent = `Tunnel LIVE: ${data.tunnelUrl} — Tap any movie below!`;
-          const curStream = document.getElementById('streamUrl').value.trim();
-          const m = curStream.match(/^https?:\/\/[^/]+(\/media\/.+)$/);
-          if (m) {
-            document.getElementById('streamUrl').value = data.tunnelUrl + m[1];
-          }
-          await loadLocalMediaFiles();
-        } else {
-          badge.textContent = 'Tunnel: Error';
-          badge.className = 'pill warn';
-          st.style.color = '#fca5a5';
-          st.textContent = `Tunnel error: ${data.error || 'Failed to start'}`;
-        }
-      } catch (e) {
-        st.style.color = '#fca5a5';
-        st.textContent = `Tunnel failed: ${e}`;
-      } finally {
-        btn.disabled = false;
-        btn.textContent = '▶ Start Free Tunnel';
-      }
-    }
-
-    async function saveLocalMediaConfig() {
-      const dir = document.getElementById('localMediaDir').value.trim();
-      const tunnelUrl = document.getElementById('localTunnelUrl').value.trim();
-      await fetch('/api/local-media/config', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({dir, tunnelUrl})
-      });
-      await loadLocalMediaFiles();
-    }
-
-    async function loadLocalMediaFiles() {
-      const list = document.getElementById('localMediaList');
-      const st = document.getElementById('tunnelStatusLine');
-      const badge = document.getElementById('badgeTunnel');
-      const res = await fetch('/api/local-media/list');
-      const data = await res.json();
-      if (data.dir && !document.getElementById('localMediaDir').value) {
-        document.getElementById('localMediaDir').value = data.dir;
-      }
-      if (data.tunnelRunning && data.tunnelUrl) {
-        document.getElementById('localTunnelUrl').value = data.tunnelUrl;
-        badge.textContent = 'LIVE';
-        badge.style.color = '#6ee7b7';
-        st.style.color = '#6ee7b7';
-        st.textContent = `PC Tunnel LIVE: ${data.tunnelUrl}`;
-      } else {
-        const curTunnel = document.getElementById('localTunnelUrl').value.trim();
-        if (curTunnel.includes('trycloudflare.com') || curTunnel.includes('lhr.life')) {
-          document.getElementById('localTunnelUrl').value = '';
-        }
-        badge.textContent = 'Stopped';
-        badge.style.color = 'var(--gold)';
-        st.style.color = 'var(--muted)';
-        st.textContent = 'Only use PC Folder if you plan to keep this laptop powered ON 24×7. Use Cloudflare R2 above for true 24×7 streaming.';
-      }
-      const files = data.files || [];
-      if (!files.length) {
-        list.innerHTML = `<div style="font-size:12px;color:var(--muted)">No .mp4/.mkv files in "${data.dir}". Put your 1080p/4K movies there or update folder &amp; click Apply.</div>`;
-        return;
-      }
-      list.innerHTML = '';
-      files.forEach(f => {
-        const el = document.createElement('div');
-        el.className = 'media-tile';
-        const gb = (f.sizeMb / 1024).toFixed(2);
-        el.innerHTML = `<div class="title">${f.name}</div><div class="meta">${gb} GB • Tap to Select &amp; Auto-Fill TMDB</div>`;
-        el.onclick = async () => {
-          document.querySelectorAll('.media-tile').forEach(t => t.classList.remove('selected'));
-          el.classList.add('selected');
-          let base = (document.getElementById('localTunnelUrl').value || '').trim().replace(/\/+$/, '');
-          if (!base) {
-            await startFreeTunnel();
-            base = (document.getElementById('localTunnelUrl').value || '').trim().replace(/\/+$/, '');
-          }
-          if (!base) return;
-          const url = `${base}/media/${f.relPath.split('/').map(encodeURIComponent).join('/')}`;
-          document.getElementById('streamUrl').value = url;
-          const cleaned = cleanFilenameForSearch(f.name);
-          const cleanBase = stripTrailingYear(cleaned);
-          const alreadyMatches = selectedTmdbId && selectedTmdbTitle && titlesRoughlyMatch(selectedTmdbTitle, cleaned);
-          if (!alreadyMatches && (cleanBase || cleaned)) {
-            selectedTmdbId = null;
-            selectedTmdbTitle = '';
-            selectedTagline = '';
-            selectedGenres = [];
-            selectedTrailerKey = '';
-            explicitReleaseDate = false;
-            document.getElementById('overviewInput').value = '';
-            document.getElementById('posterInput').value = '';
-            document.getElementById('backdropInput').value = '';
-            document.getElementById('titleInput').value = cleanBase || cleaned;
-            document.getElementById('tmdbQuery').value = cleaned;
-            await searchTmdb(true);
-          }
-        };
-        list.appendChild(el);
-      });
-    }
-
     function onManualTitleEdit() {
       const currentVal = document.getElementById('titleInput').value.trim();
       if (selectedTmdbId && selectedTmdbTitle && currentVal.toLowerCase() !== selectedTmdbTitle.toLowerCase()) {
@@ -1458,7 +1316,6 @@
       const unlocked = await loadStatus();
       if (unlocked) {
         loadR2Files();
-        loadLocalMediaFiles();
         loadPublishedTitles();
       }
     }
