@@ -825,4 +825,39 @@ void main() {
       expect(find.text('COMING SOON'), findsOneWidget);
     },
   );
+
+  test('Curated Indian Web Series fallback includes Indian seasons cleanly', () {
+    const seasonInfo = SeasonInfo(
+      seasonNumber: 3,
+      name: 'Mirzapur Season 3',
+      episodeCount: 10,
+    );
+    const mirzapur = MediaTitle(
+      id: 'tmdb_tv_84105',
+      title: 'MIRZAPUR',
+      tagline: '',
+      overview: '',
+      category: MediaCategory.webSeries,
+      languageLabel: 'Hindi',
+      releaseYear: 2018,
+      rating: 8.5,
+      runtimeMinutes: 50,
+      posterUrl: '',
+      backdropUrl: '',
+      ambientColor: Color(0xFF06B6D4),
+      genres: ['Web Series', 'Crime'],
+      streamUrl: '',
+      hasFullMovieVideo: false,
+      isSeries: true,
+      seasons: [seasonInfo],
+    );
+    expect(
+      seasonInfo.seasonTrailerSearchQuery(mirzapur),
+      equals('MIRZAPUR Season 3 Hindi official trailer'),
+    );
+    expect(
+      CatalogService.instance.cachedSeasonsFor(mirzapur).first.seasonNumber,
+      equals(3),
+    );
+  });
 }

@@ -190,23 +190,73 @@ class CatalogService {
           maxReleaseDate: todayStr,
           ambient: const Color(0xFF8B5CF6),
         ),
+        // Indian OTT Web Series ONLY (Pages 1-3 top hits + 2024-2026 latest)
         _fetchTmdbDiscover(
           endpoint: 'discover/tv',
           category: MediaCategory.webSeries,
-          langFilter: 'hi',
+          langFilter: 'hi|en|gu',
+          originCountry: 'IN',
+          withoutGenres: '10766,10767,10764,10763,10762',
+          watchProviders: '8|119|122|237|232|515',
+          watchRegion: 'IN',
+          minReleaseDate: '2018-01-01',
           maxReleaseDate: todayStr,
+          sortBy: 'vote_count.desc',
+          page: 1,
+          limit: 20,
           ambient: const Color(0xFF06B6D4),
           isSeries: true,
         ),
         _fetchTmdbDiscover(
           endpoint: 'discover/tv',
           category: MediaCategory.webSeries,
-          langFilter: 'en',
+          langFilter: 'hi|en|gu',
+          originCountry: 'IN',
+          withoutGenres: '10766,10767,10764,10763,10762',
+          watchProviders: '8|119|122|237|232|515',
+          watchRegion: 'IN',
+          minReleaseDate: '2018-01-01',
           maxReleaseDate: todayStr,
+          sortBy: 'vote_count.desc',
+          page: 2,
+          limit: 20,
           ambient: const Color(0xFF06B6D4),
           isSeries: true,
         ),
-        // Coming Soon movies & web series across all 5 worlds
+        _fetchTmdbDiscover(
+          endpoint: 'discover/tv',
+          category: MediaCategory.webSeries,
+          langFilter: 'hi|en|gu',
+          originCountry: 'IN',
+          withoutGenres: '10766,10767,10764,10763,10762',
+          watchProviders: '8|119|122|237|232|515',
+          watchRegion: 'IN',
+          minReleaseDate: '2018-01-01',
+          maxReleaseDate: todayStr,
+          sortBy: 'vote_count.desc',
+          page: 3,
+          limit: 20,
+          ambient: const Color(0xFF06B6D4),
+          isSeries: true,
+        ),
+        _fetchTmdbDiscover(
+          endpoint: 'discover/tv',
+          category: MediaCategory.webSeries,
+          langFilter: 'hi|en|gu',
+          originCountry: 'IN',
+          withoutGenres: '10766,10767,10764,10763,10762',
+          watchProviders: '8|119|122|237|232|515',
+          watchRegion: 'IN',
+          minReleaseDate: '2024-01-01',
+          maxReleaseDate: todayStr,
+          voteCountGte: 2,
+          sortBy: 'popularity.desc',
+          page: 1,
+          limit: 20,
+          ambient: const Color(0xFF06B6D4),
+          isSeries: true,
+        ),
+        // Coming Soon movies & Indian web series across all 5 worlds
         _fetchTmdbDiscover(
           endpoint: 'discover/movie',
           category: MediaCategory.gujarati,
@@ -247,26 +297,18 @@ class CatalogService {
         _fetchTmdbDiscover(
           endpoint: 'discover/tv',
           category: MediaCategory.webSeries,
-          langFilter: 'hi',
+          langFilter: 'hi|en|gu',
+          originCountry: 'IN',
+          withoutGenres: '10766,10767,10764,10763,10762',
           minReleaseDate: tomorrowStr,
           sortBy: 'popularity.desc',
-          ambient: const Color(0xFF06B6D4),
-          isSeries: true,
-          isUpcoming: true,
-        ),
-        _fetchTmdbDiscover(
-          endpoint: 'discover/tv',
-          category: MediaCategory.webSeries,
-          langFilter: 'en',
-          minReleaseDate: tomorrowStr,
-          sortBy: 'popularity.desc',
+          limit: 20,
           ambient: const Color(0xFF06B6D4),
           isSeries: true,
           isUpcoming: true,
         ),
       ],
       _fetchArchivePublicMovies(),
-      _fetchTvMazeSeries(),
     ]);
 
     final combined = mergeLiveResults(liveResults);
@@ -952,83 +994,6 @@ class CatalogService {
     }
   }
 
-  Future<List<MediaTitle>> _fetchTvMazeSeries() async {
-    try {
-      final resp = await _dio.get<Map<String, dynamic>>(
-        '${AppConfig.tvMazeBaseUrl}/shows/1',
-        queryParameters: {'embed': 'episodes'},
-      );
-      final data = resp.data;
-      if (data == null) return const [];
-      final image = (data['image'] as Map<String, dynamic>?)?['original']
-              as String? ??
-          'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=800';
-      final rawEps =
-          (data['_embedded']?['episodes'] as List<dynamic>?) ?? const [];
-
-      final episodes = rawEps.take(5).map((e) {
-        final ep = e as Map<String, dynamic>;
-        final epImg =
-            (ep['image'] as Map<String, dynamic>?)?['medium'] as String? ??
-                image;
-        return EpisodeItem(
-          id: 'tvm_${ep['id']}',
-          seasonNumber: (ep['season'] as num?)?.toInt() ?? 1,
-          episodeNumber: (ep['number'] as num?)?.toInt() ?? 1,
-          title: ep['name'] as String? ?? 'Episode',
-          overview: ((ep['summary'] as String?) ?? '')
-              .replaceAll(RegExp(r'<[^>]*>'), ''),
-          stillUrl: epImg,
-          runtimeMinutes: (ep['runtime'] as num?)?.toInt() ?? 45,
-          streamUrl: _sampleStreams[0],
-          fileSizeMb: 280,
-        );
-      }).toList();
-
-      final seasonNums = episodes.map((e) => e.seasonNumber).toSet().toList()..sort();
-      final tvmSeasons = seasonNums
-          .map(
-            (n) => SeasonInfo(
-              seasonNumber: n,
-              name: 'Season $n',
-              posterUrl: image,
-              episodeCount: episodes.where((e) => e.seasonNumber == n).length,
-              episodes: episodes.where((e) => e.seasonNumber == n).toList(),
-            ),
-          )
-          .toList();
-
-      return [
-        MediaTitle(
-          id: 'tvmaze_${data['id']}',
-          title: (data['name'] as String? ?? 'Under the Dome').toUpperCase(),
-          tagline: 'Synced Live via TVMaze API',
-          overview: ((data['summary'] as String?) ?? '')
-              .replaceAll(RegExp(r'<[^>]*>'), ''),
-          category: MediaCategory.webSeries,
-          languageLabel: 'English',
-          releaseYear: 2026,
-          rating: ((data['rating']?['average'] as num?)?.toDouble()) ?? 7.6,
-          runtimeMinutes: 50,
-          posterUrl: image,
-          backdropUrl: image,
-          ambientColor: const Color(0xFF8B5CF6),
-          genres: ((data['genres'] as List<dynamic>?) ?? const ['Sci-Fi'])
-              .map((g) => g.toString())
-              .toList(),
-          streamUrl: _sampleStreams[0],
-          hasFullMovieVideo: false,
-          isSeries: true,
-          fileSizeMb: 340,
-          seasons: tvmSeasons,
-          episodes: episodes,
-        ),
-      ];
-    } catch (_) {
-      return const [];
-    }
-  }
-
   Future<List<MediaTitle>> _fetchSupabaseTitles() async {
     try {
       const pageSize = 250;
@@ -1259,9 +1224,16 @@ class CatalogService {
     required Color ambient,
     String? langFilter,
     String? region,
+    String? originCountry,
+    String? withoutGenres,
+    String? watchProviders,
+    String? watchRegion,
+    int? voteCountGte,
     String? maxReleaseDate,
     String? minReleaseDate,
     String sortBy = 'popularity.desc',
+    int page = 1,
+    int limit = 8,
     bool isSeries = false,
     bool isUpcoming = false,
   }) async {
@@ -1278,6 +1250,12 @@ class CatalogService {
               if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
               'with_original_language': ?langFilter,
               'region': ?region,
+              'with_origin_country': ?originCountry,
+              'without_genres': ?withoutGenres,
+              'with_watch_providers': ?watchProviders,
+              'watch_region': ?watchRegion,
+              'vote_count.gte': ?voteCountGte,
+              'page': page,
               dateKeyMax: ?maxReleaseDate,
               dateKeyMin: ?minReleaseDate,
               if (endpoint.startsWith('discover')) 'sort_by': sortBy,
@@ -1295,7 +1273,7 @@ class CatalogService {
 
       final mapped = results
           .where((r) => (r as Map<String, dynamic>)['poster_path'] != null)
-          .take(8)
+          .take(limit)
           .map((r) {
         final m = r as Map<String, dynamic>;
         final poster = m['poster_path'] as String?;
@@ -1320,7 +1298,7 @@ class CatalogService {
           MediaCategory.hollywood => 'Hindi Dubbed • English',
           MediaCategory.webSeries || MediaCategory.all => langCode == 'gu'
               ? 'Gujarati'
-              : (langCode == 'en' ? 'English' : 'Hindi'),
+              : (langCode == 'en' ? 'Hindi • English' : 'Hindi'),
         };
 
         return MediaTitle(
