@@ -1521,14 +1521,22 @@ class AdminHandler(BaseHTTPRequestHandler):
             if tmdb_id:
                 title_payload["tmdb_id"] = int(tmdb_id)
 
+            existing_id = str(body.get("id") or "").strip()
             endpoint = f"{sb_url}/rest/v1/titles"
-            if tmdb_id:
+            req_method = "POST"
+            req_headers = dict(headers)
+            if existing_id and not tmdb_id:
+                endpoint += f"?id=eq.{urllib.parse.quote(existing_id, safe='')}"
+                req_method = "PATCH"
+                req_headers["Prefer"] = "return=representation"
+            elif tmdb_id:
                 endpoint += "?on_conflict=tmdb_id"
 
-            st1, res1 = http_json(endpoint, method="POST", headers=headers, payload=title_payload)
+            st1, res1 = http_json(endpoint, method=req_method, headers=req_headers, payload=title_payload)
             if st1 == 401 and _refresh_supabase_session(sb_url, sb_key):
                 headers["Authorization"] = f"Bearer {_AUTH_SESSION['access_token']}"
-                st1, res1 = http_json(endpoint, method="POST", headers=headers, payload=title_payload)
+                req_headers["Authorization"] = headers["Authorization"]
+                st1, res1 = http_json(endpoint, method=req_method, headers=req_headers, payload=title_payload)
             if st1 >= 400 or not res1:
                 msg = str(res1)
                 needs_rls = (
@@ -1580,7 +1588,7 @@ class AdminHandler(BaseHTTPRequestHandler):
                 )
 
             if sources:
-                if tmdb_id:
+                if tmdb_id or existing_id:
                     http_json(
                         f"{sb_url}/rest/v1/video_sources?title_id=eq.{urllib.parse.quote(str(title_id))}",
                         method="DELETE",

@@ -183,7 +183,7 @@
         <!-- Step 1: 24x7 Cloud Movie Source -->
         <div class="card">
           <div class="card-head">
-            <h2>1. 24×7 Cloud Movie Link (Cloudflare R2 / Backblaze B2)</h2>
+            <h2>1. 24×7 Cloud Movie Link (Optional — Leave Blank for Trailer / Soon)</h2>
             <div class="row" style="gap:6px">
               <button class="btn-ghost" style="padding:6px 10px;font-size:11.5px" onclick="toggleR2Config()">⚙ R2 / B2 Bucket</button>
               <button id="r2UploadBtn" class="btn-primary" style="padding:6px 11px;font-size:11.5px" onclick="triggerR2Upload()">⬆ Upload Movie to R2</button>
@@ -192,13 +192,13 @@
           </div>
           <input id="r2FileInput" type="file" accept=".mp4,.mkv,.mov,.webm,.m3u8" style="display:none" onchange="handleR2FileChosen(this)" />
 
-          <label style="margin-top:4px">Paste 24×7 Direct Video URL (https://pub-xxx.r2.dev/movie.mp4 or Backblaze B2 / .m3u8)</label>
+          <label style="margin-top:4px">Paste 24×7 Direct Video URL (Optional — leave blank if full movie isn't uploaded yet)</label>
           <div class="row">
-            <input id="streamUrl" placeholder="https://pub-xxxxxxxxxxxx.r2.dev/Your.Movie.2026.1080p.mp4" oninput="onStreamUrlInput()" />
+            <input id="streamUrl" placeholder="Optional: https://pub-xxx.r2.dev/movie.mp4 (or leave blank to add movie details first)" oninput="onStreamUrlInput()" />
             <button id="testStreamBtn" class="btn-ghost" onclick="testStreamUrl()">⚡ Test 24×7 Link</button>
           </div>
           <div id="streamTestLine" style="font-size:12px;color:var(--muted);margin-top:6px">
-            Tip: Upload movie once to Cloudflare R2 (10 GB Free) &amp; paste its public URL above — plays 24×7 even when laptop is off.
+            Both modes work: paste a 24×7 Cloudflare R2 / B2 link for full movie, OR leave blank &amp; publish via Step 2+3 (shows Trailer + VIP Drop Radar until you add the video!).
           </div>
 
           <div id="r2UploadWrap" style="display:none;margin-top:10px;padding:10px;border-radius:10px;background:rgba(139,92,246,0.1);border:1px solid rgba(139,92,246,0.35)">
@@ -425,6 +425,7 @@
     let isPublishing = false;
     let allPublishedRows = [];
     let explicitReleaseDate = false;
+    let editingTitleId = null;
 
     const ADMIN_SQL = `grant usage on schema public to anon, authenticated;\ngrant select on public.titles, public.seasons, public.episodes, public.video_sources to anon, authenticated;\ngrant select, insert, update, delete on public.watch_progress, public.watchlist, public.release_alerts to authenticated;\n\nalter table public.titles drop constraint if exists titles_category_check;\nalter table public.titles add constraint titles_category_check check (category in ('hollywood', 'bollywood', 'gujarati', 'south', 'web_series'));\n\ndrop policy if exists "Authenticated admins can write titles" on public.titles;\ncreate policy "Authenticated admins can write titles" on public.titles for all to authenticated using (true) with check (true);\n\ndrop policy if exists "Authenticated admins can write video_sources" on public.video_sources;\ncreate policy "Authenticated admins can write video_sources" on public.video_sources for all to authenticated using (true) with check (true);\n\ngrant insert, update, delete on public.titles, public.video_sources to authenticated;`;
 
@@ -1029,6 +1030,7 @@
     function resetPublishForm(keepMsg = false) {
       selectedTmdbId = null;
       selectedTmdbTitle = '';
+      editingTitleId = null;
       explicitReleaseDate = false;
       selectedRating = 8.2;
       selectedRuntime = isSeries ? 45 : 130;
@@ -1045,6 +1047,9 @@
       document.getElementById('posterInput').value = '';
       document.getElementById('backdropInput').value = '';
       document.getElementById('streamUrl').value = '';
+      document.getElementById('streamTestLine').style.color = 'var(--muted)';
+      document.getElementById('streamTestLine').textContent = 'Both modes work: paste a 24×7 Cloudflare R2 / B2 link for full movie, OR leave blank & publish via Step 2+3 (shows Trailer + VIP Drop Radar until you add the video!).';
+      document.getElementById('r2UploadWrap').style.display = 'none';
       document.getElementById('releaseDateInput').value = todayIso();
       updateReleaseBadge();
       if (!keepMsg) {
@@ -1094,15 +1099,10 @@
 
       if (!title) {
         msg.className = 'msg err';
-        msg.textContent = 'Tap a movie file in Step 1 or search TMDB in Step 2 first.';
+        msg.textContent = 'Enter a Movie Title or search TMDB in Step 2 first.';
         return;
       }
       const streamUrl = document.getElementById('streamUrl').value.trim();
-      if (status === 'released' && !streamUrl) {
-        msg.className = 'msg err';
-        msg.textContent = 'Please select a movie in Step 1 or paste a 1080p/4K Stream URL.';
-        return;
-      }
 
       isPublishing = true;
       btn.disabled = true;
@@ -1118,6 +1118,7 @@
         }
         const sourceType = streamUrl.toLowerCase().includes('.m3u8') ? 'r2_hls' : 'r2_mp4';
         const payload = {
+          id: editingTitleId || undefined,
           tmdb_id: selectedTmdbId,
           is_series: isSeries || currentCategory === 'web_series',
           category: currentCategory,
@@ -1148,7 +1149,9 @@
         const data = await res.json();
         if (data.ok) {
           msg.className = 'msg ok';
-          msg.textContent = `Published "${title}" live in 1080p/4K! Ready for next movie.`;
+          msg.textContent = streamUrl
+            ? `Published "${title}" live with 24×7 1080p/4K stream! Ready for next movie.`
+            : `Added "${title}" to CineAura App (Trailer & VIP Drop Radar — add full movie link anytime later via "+ Add Video")!`;
           resetPublishForm(true);
           loadPublishedTitles();
         } else {
@@ -1221,10 +1224,43 @@
             <h4>${r.title}</h4>
             <p>${(r.category || '').toUpperCase()} • ${(r.release_at || '').slice(0, 10)} ${streamBadge}</p>
           </div>
+          <button class="btn-ghost" style="padding:6px 9px;font-size:11.5px;white-space:nowrap" onclick="loadMovieForEdit('${safeId}')">${srcs.length ? 'Edit' : '+ Add Video'}</button>
           <button class="btn-danger" onclick="deleteTitle('${safeId}', '${safeTitle}')">Delete</button>
         `;
         box.appendChild(div);
       });
+    }
+
+    function loadMovieForEdit(id) {
+      const r = allPublishedRows.find(x => String(x.id) === String(id));
+      if (!r) return;
+      editingTitleId = r.id;
+      selectedTmdbId = r.tmdb_id || null;
+      selectedTmdbTitle = r.title || '';
+      selectedOrigLang = r.original_language || 'hi';
+      selectedRating = r.rating || 8.0;
+      selectedRuntime = r.runtime_minutes || 120;
+      selectedTagline = r.tagline || '';
+      selectedGenres = Array.isArray(r.genres) ? r.genres : [];
+      selectedTrailerKey = r.trailer_yt_key || '';
+      setMediaType(r.media_type === 'series');
+      setCategory(r.category || 'bollywood');
+      document.getElementById('titleInput').value = r.title || '';
+      document.getElementById('overviewInput').value = r.overview || '';
+      document.getElementById('posterInput').value = r.poster_url || '';
+      document.getElementById('backdropInput').value = r.backdrop_url || '';
+      const rel = (r.release_at || '').slice(0, 10);
+      if (rel) {
+        document.getElementById('releaseDateInput').value = rel;
+        updateReleaseBadge(false);
+      }
+      const srcs = (r.video_sources || []).filter(s => (s.stream_url || '').trim().length > 0);
+      document.getElementById('streamUrl').value = srcs.length ? srcs[0].stream_url : '';
+      const msg = document.getElementById('publishMsg');
+      msg.className = 'msg ok';
+      msg.textContent = `Loaded "${r.title}" — paste its 24×7 R2/B2 link in Step 1 (or update details) & click Publish Live!`;
+      window.scrollTo({top: 0, behavior: 'smooth'});
+      document.getElementById('streamUrl').focus();
     }
 
     async function deleteTitle(id, title = '') {
