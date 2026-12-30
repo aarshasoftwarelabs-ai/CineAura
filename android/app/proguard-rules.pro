@@ -7,9 +7,11 @@
 -keep class io.flutter.embedding.engine.FlutterJNI { *; }
 -keepclassmembers class io.flutter.embedding.engine.FlutterJNI { *; }
 
-# Keep AndroidX Media3 / ExoPlayer classes used by video_player
+# Keep AndroidX Media3 / ExoPlayer & media_kit / libmpv classes
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
+-keep class com.alexmercerind.** { *; }
+-dontwarn com.alexmercerind.**
 
 # Keep WebView & JS bridge classes used by webview_flutter / youtube_player_flutter
 -keepclassmembers class * {

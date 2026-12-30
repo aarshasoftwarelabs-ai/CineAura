@@ -234,6 +234,21 @@
             <label>YouTube Full Movie Video ID (11 characters)</label>
             <input id="youtubeId" placeholder="e.g. dQw4w9WgXcQ" />
           </div>
+
+          <div style="margin-top:14px;padding-top:12px;border-top:1px dashed rgba(255,255,255,0.14)">
+            <div class="row" style="justify-content:space-between;margin-bottom:6px">
+              <span style="font-size:12px;font-weight:800;color:var(--gold)">⚡ Free 1080p / 4K Direct Source (Zero 360p Compression — R2 / PC Folder)</span>
+              <button class="btn-ghost" style="padding:5px 10px;font-size:11.5px" onclick="loadLocalMediaFiles()">↻ Scan PC Folder</button>
+            </div>
+            <div class="row wrap">
+              <input id="localMediaDir" style="flex:1;min-width:170px" placeholder="PC Movie Folder (e.g. C:\Users\INET\Videos)" />
+              <input id="localTunnelUrl" style="flex:1;min-width:200px" placeholder="Cloudflare Tunnel or R2 Base URL (https://...)" />
+              <button class="btn-ghost" onclick="saveLocalMediaConfig()">Apply</button>
+            </div>
+            <div id="localMediaList" class="gcore-strip" style="margin-top:8px;margin-bottom:0">
+              <div style="font-size:11.5px;color:var(--muted)">Paste Cloudflare Tunnel URL (free: <code>cloudflared tunnel --url http://127.0.0.1:8787</code>) or Cloudflare R2 URL to stream original 1080p/4K MP4 &amp; MKV at full sharpness.</div>
+            </div>
+          </div>
         </div>
 
         <!-- 3. Metadata & Publish -->
@@ -875,17 +890,100 @@
       rows.forEach(r => {
         const div = document.createElement('div');
         div.className = 'cat-row';
-        const srcCount = (r.video_sources || []).length;
+        const srcs = r.video_sources || [];
+        const srcCount = srcs.length;
+        const usesGcore = srcs.some(s => (s.stream_url || '').includes('gvideo.io'));
         const safeTitle = (r.title || 'this movie').replace(/'/g, "\\'");
+        const safeId = String(r.id || '').replace(/'/g, "\\'");
         div.innerHTML = `
           <img src="${r.poster_url || ''}" alt="" />
           <div class="info">
             <h4>${r.title}</h4>
-            <p>${(r.category || '').toUpperCase()} • ${(r.status || '').toUpperCase()} • ${(r.release_at || '').slice(0, 10)} • ${srcCount} stream(s)</p>
+            <p>${(r.category || '').toUpperCase()} • ${(r.status || '').toUpperCase()} • ${(r.release_at || '').slice(0, 10)} • ${srcCount} stream(s) ${usesGcore ? '<span style="color:var(--gold);font-weight:700">• Gcore (360p/720p)</span>' : (srcCount ? '<span style="color:#6ee7b7;font-weight:700">• Direct HD/4K</span>' : '')}</p>
           </div>
-          <button class="btn-danger" onclick="deleteTitle('${r.id}', '${safeTitle}')">Delete</button>
+          ${usesGcore ? `<button class="btn-primary" style="padding:6px 9px;font-size:11px" onclick="loadMovieForUpgrade('${safeId}')">Upgrade 1080p</button>` : ''}
+          <button class="btn-danger" onclick="deleteTitle('${safeId}', '${safeTitle}')">Delete</button>
         `;
         box.appendChild(div);
+      });
+    }
+
+    function loadMovieForUpgrade(rowId) {
+      const r = allPublishedRows.find(x => String(x.id) === String(rowId));
+      if (!r) return;
+      selectedTmdbId = r.tmdb_id || null;
+      selectedTmdbTitle = r.title || '';
+      selectedGcoreName = '';
+      selectedGcoreUrl = '';
+      setMediaType(r.media_type === 'series');
+      setCategory(r.category || 'bollywood');
+      setSourceType('r2_mp4', document.querySelector('[data-src="r2_mp4"]'));
+      document.getElementById('titleInput').value = r.title || '';
+      document.getElementById('overviewInput').value = r.overview || '';
+      document.getElementById('posterInput').value = r.poster_url || '';
+      document.getElementById('backdropInput').value = r.backdrop_url || '';
+      const rd = (r.release_at || '').slice(0, 10);
+      if (rd.length === 10) {
+        document.getElementById('releaseDateInput').value = rd;
+        explicitReleaseDate = true;
+        updateReleaseBadge();
+      }
+      document.getElementById('streamUrl').value = '';
+      if (r.tmdb_id) loadTmdbDetails(r.tmdb_id);
+      const msg = document.getElementById('publishMsg');
+      msg.className = 'msg ok';
+      msg.textContent = `Loaded "${r.title}" for 1080p/4K upgrade! Select your R2 or PC 1080p MP4/MKV file above and click Publish.`;
+      window.scrollTo({top: 0, behavior: 'smooth'});
+    }
+
+    async function saveLocalMediaConfig() {
+      const dir = document.getElementById('localMediaDir').value.trim();
+      const tunnelUrl = document.getElementById('localTunnelUrl').value.trim();
+      if (tunnelUrl) localStorage.setItem('ca_tunnel_url', tunnelUrl);
+      await fetch('/api/local-media/config', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({dir, tunnelUrl})
+      });
+      await loadLocalMediaFiles();
+    }
+
+    async function loadLocalMediaFiles() {
+      const list = document.getElementById('localMediaList');
+      const res = await fetch('/api/local-media/list');
+      const data = await res.json();
+      if (data.dir && !document.getElementById('localMediaDir').value) {
+        document.getElementById('localMediaDir').value = data.dir;
+      }
+      const savedTunnel = localStorage.getItem('ca_tunnel_url') || data.tunnelUrl || '';
+      if (savedTunnel && !document.getElementById('localTunnelUrl').value) {
+        document.getElementById('localTunnelUrl').value = savedTunnel;
+      }
+      const files = data.files || [];
+      if (!files.length) {
+        list.innerHTML = `<div style="font-size:11.5px;color:var(--muted)">No .mp4/.mkv files found in "${data.dir}". Put your 1080p movies there or change folder above &amp; click Apply.</div>`;
+        return;
+      }
+      list.innerHTML = '';
+      files.forEach(f => {
+        const el = document.createElement('div');
+        el.className = 'gcore-item ready';
+        const gb = (f.sizeMb / 1024).toFixed(2);
+        el.innerHTML = `<div class="title">${f.name}</div><div class="meta">${gb} GB • Click for Direct 1080p/4K</div>`;
+        el.onclick = () => {
+          const base = (document.getElementById('localTunnelUrl').value || window.location.origin).trim().replace(/\/+$/, '');
+          const url = `${base}/media/${f.relPath.split('/').map(encodeURIComponent).join('/')}`;
+          setSourceType('r2_mp4', document.querySelector('[data-src="r2_mp4"]'));
+          document.getElementById('streamUrl').value = url;
+          const cleaned = cleanFilenameForSearch(f.name);
+          const cleanBase = stripTrailingYear(cleaned);
+          const alreadyMatches = selectedTmdbId && selectedTmdbTitle && titlesRoughlyMatch(selectedTmdbTitle, cleaned);
+          if (!alreadyMatches && (cleanBase || cleaned)) {
+            document.getElementById('titleInput').value = cleanBase || cleaned;
+            document.getElementById('tmdbQuery').value = cleaned;
+            searchTmdb();
+          }
+        };
+        list.appendChild(el);
       });
     }
 
@@ -937,6 +1035,7 @@
       const unlocked = await loadStatus();
       if (unlocked) {
         loadGcoreVideos();
+        loadLocalMediaFiles();
         loadPublishedTitles();
         loadTopRequests();
       }

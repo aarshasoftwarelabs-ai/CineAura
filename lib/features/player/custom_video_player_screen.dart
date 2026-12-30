@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:video_player/video_player.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 import '../../core/services/catalog_service.dart';
 import '../../core/services/device_controls_service.dart';
 import '../../core/services/download_vault_service.dart';
@@ -19,6 +21,20 @@ enum VideoFitMode {
   const VideoFitMode(this.label, this.description);
   final String label;
   final String description;
+}
+
+class HlsQualityVariant {
+  const HlsQualityVariant({
+    required this.label,
+    required this.height,
+    required this.bandwidth,
+    required this.url,
+  });
+
+  final String label;
+  final int height;
+  final int bandwidth;
+  final String url;
 }
 
 enum _GestureMode {
@@ -41,10 +57,57 @@ class MiniPlayerResult {
   final Duration position;
 }
 
-/// Custom landscape OTT Video Player in Minimalist Director's Cut White UI,
-/// supporting native 1080p/4K sharp playback, horizontal swipe-to-seek,
-/// Screen Adjust modes + pinch zoom, real device brightness/volume sync, and
-/// offline AES-CTR decrypted streams.
+/// Parses an HLS master playlist string into sorted quality variants (highest first)
+/// so multi-bitrate streams automatically start at the sharpest HD/4K rendition
+/// instead of blurry 360p startup fragments.
+List<HlsQualityVariant> parseHlsQualityVariants(
+  String masterPlaylistBody,
+  Uri masterUri,
+) {
+  final lines = masterPlaylistBody.split(RegExp(r'\r?\n'));
+  final variants = <HlsQualityVariant>[];
+  for (var i = 0; i < lines.length; i++) {
+    final line = lines[i].trim();
+    if (!line.startsWith('#EXT-X-STREAM-INF:')) continue;
+
+    final bwMatch = RegExp(r'BANDWIDTH=(\d+)').firstMatch(line);
+    final resMatch = RegExp(r'RESOLUTION=(\d+)x(\d+)').firstMatch(line);
+    final bw = int.tryParse(bwMatch?.group(1) ?? '') ?? 0;
+    final h = int.tryParse(resMatch?.group(2) ?? '') ?? 0;
+
+    String? nextUrlLine;
+    for (var j = i + 1; j < lines.length; j++) {
+      final candidate = lines[j].trim();
+      if (candidate.isEmpty) continue;
+      if (!candidate.startsWith('#')) {
+        nextUrlLine = candidate;
+        break;
+      }
+    }
+    if (nextUrlLine == null) continue;
+    final resolved = masterUri.resolve(nextUrlLine).toString();
+    final label = h >= 2160
+        ? '4K ${h}p'
+        : (h > 0 ? '${h}p' : '${(bw / 1000).round()}kbps');
+    variants.add(
+      HlsQualityVariant(
+        label: label,
+        height: h,
+        bandwidth: bw,
+        url: resolved,
+      ),
+    );
+  }
+  variants.sort((a, b) {
+    final cmpH = b.height.compareTo(a.height);
+    return cmpH != 0 ? cmpH : b.bandwidth.compareTo(a.bandwidth);
+  });
+  return variants;
+}
+
+/// Custom landscape OTT Video Player powered by media_kit (libmpv/FFmpeg)
+/// in Minimalist Director's Cut White UI, supporting sharp hardware-decoded
+/// 1080p/4K MP4, MKV, HEVC/x265, and HLS highest-quality locking.
 class CustomVideoPlayerScreen extends StatefulWidget {
   const CustomVideoPlayerScreen({
     super.key,
@@ -67,11 +130,22 @@ class CustomVideoPlayerScreen extends StatefulWidget {
 }
 
 class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
-  VideoPlayerController? _controller;
+  Player? _player;
+  VideoController? _videoController;
+  final List<StreamSubscription> _subs = [];
+
   bool _initializing = true;
+  bool _isReady = false;
+  bool _isPlaying = false;
+  Duration _position = Duration.zero;
+  Duration _duration = const Duration(minutes: 1);
   String? _error;
 
   late AudioTrackSource _currentAudio;
+  List<HlsQualityVariant> _hlsVariants = const [];
+  HlsQualityVariant? _selectedVariant;
+  bool _showQualityMenu = false;
+
   bool _showControls = true;
   bool _showScreenMenu = false;
   bool _isLocked = false;
@@ -100,6 +174,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
   double _scrubSeconds = 0.0;
   Timer? _hideTimer;
   Timer? _bannerTimer;
+  int _lastSavedProgressSec = -10;
 
   @override
   void initState() {
@@ -128,10 +203,52 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
     });
   }
 
-  Future<void> _initPlayer({Duration? seekAt}) async {
+  Future<Uri> _resolveBestStreamUri(Uri originalUri) async {
+    final lowerPath = originalUri.path.toLowerCase();
+    if (!lowerPath.contains('.m3u8')) {
+      return originalUri;
+    }
+    try {
+      final resp = await Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 4),
+          receiveTimeout: const Duration(seconds: 4),
+          headers: const {'User-Agent': 'CineAura-Player/1.0'},
+        ),
+      ).get<String>(originalUri.toString());
+      final body = resp.data ?? '';
+      if (body.contains('#EXT-X-STREAM-INF:')) {
+        final variants = parseHlsQualityVariants(body, originalUri);
+        if (variants.isNotEmpty) {
+          _hlsVariants = variants;
+          // Auto-select the sharpest variant so 720p/1080p/4K starts immediately.
+          final best = _selectedVariant ?? variants.first;
+          _selectedVariant = best;
+          return Uri.parse(best.url);
+        }
+      }
+    } catch (_) {
+      // Keep originalUri when master fetch fails/times out.
+    }
+    return originalUri;
+  }
+
+  Future<void> _clearSubscriptions() async {
+    for (final s in _subs) {
+      await s.cancel();
+    }
+    _subs.clear();
+  }
+
+  Future<void> _initPlayer({
+    Duration? seekAt,
+    String? overrideStreamUrl,
+  }) async {
     try {
       Uri playbackUri;
-      if (widget.offlineUri != null) {
+      if (overrideStreamUrl != null) {
+        playbackUri = Uri.parse(overrideStreamUrl);
+      } else if (widget.offlineUri != null) {
         playbackUri = widget.offlineUri!;
       } else {
         final itemId = widget.episode != null
@@ -152,33 +269,96 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
           return;
         }
         playbackUri = vaultUri ?? Uri.parse(fallbackUrl.trim());
+        if (vaultUri == null) {
+          playbackUri = await _resolveBestStreamUri(playbackUri);
+        }
       }
 
-      final prev = _controller;
-      final isHls = playbackUri.path.toLowerCase().contains('.m3u8') ||
-          widget.title.sourceType == VideoSourceType.directHls;
-      final ctrl = VideoPlayerController.networkUrl(
-        playbackUri,
-        formatHint: isHls ? VideoFormat.hls : null,
+      await _clearSubscriptions();
+      final prevPlayer = _player;
+
+      final player = Player(
+        configuration: const PlayerConfiguration(
+          bufferSize: 64 * 1024 * 1024,
+        ),
       );
-      await ctrl.initialize();
-      await ctrl.setVolume(_volume <= 0.01 ? 0.0 : 1.0);
+      final platform = player.platform;
+      if (platform is NativePlayer) {
+        await platform.setProperty('hwdec', 'auto-safe');
+        await platform.setProperty('scale', 'spline36');
+        await platform.setProperty('cscale', 'spline36');
+        await platform.setProperty('hls-bitrate', 'max');
+      }
+
+      final videoController = VideoController(
+        player,
+        configuration: const VideoControllerConfiguration(
+          enableHardwareAcceleration: true,
+        ),
+      );
+
+      _subs.add(
+        player.stream.playing.listen((playing) {
+          if (!mounted) return;
+          setState(() => _isPlaying = playing);
+        }),
+      );
+      _subs.add(
+        player.stream.duration.listen((dur) {
+          if (!mounted) return;
+          setState(() {
+            if (dur > Duration.zero) {
+              _duration = dur;
+              _isReady = true;
+            }
+          });
+        }),
+      );
+      _subs.add(
+        player.stream.position.listen((pos) {
+          if (!mounted) return;
+          _position = pos;
+          if (_duration.inSeconds > 0 &&
+              (pos.inSeconds - _lastSavedProgressSec).abs() >= 4) {
+            _lastSavedProgressSec = pos.inSeconds;
+            final frac = pos.inSeconds / _duration.inSeconds;
+            PreferencesService.instance.saveProgress(widget.title.id, frac);
+          }
+          setState(() {});
+        }),
+      );
+      _subs.add(
+        player.stream.error.listen((err) {
+          if (!mounted || err.trim().isEmpty) return;
+          setState(() {
+            _error = err.contains('404') || err.contains('Source error')
+                ? 'Video source is still uploading or unavailable (404). Verify the stream URL is live.'
+                : 'Stream error: $err';
+            _initializing = false;
+          });
+        }),
+      );
+
+      await player.open(Media(playbackUri.toString()), play: true);
+      await player.setVolume(_volume <= 0.01 ? 0.0 : 100.0);
+      await player.setRate(_playbackSpeed);
+
       final targetPos = seekAt ?? widget.initialPosition;
       if (targetPos > Duration.zero) {
-        await ctrl.seekTo(targetPos);
+        await player.seek(targetPos);
       }
-      await ctrl.play();
-      ctrl.addListener(_onPlayerTick);
 
       if (!mounted) {
-        await ctrl.dispose();
+        await player.dispose();
         return;
       }
       setState(() {
-        _controller = ctrl;
+        _player = player;
+        _videoController = videoController;
         _initializing = false;
+        _isReady = true;
       });
-      await prev?.dispose();
+      await prevPlayer?.dispose();
       _scheduleAutoHide();
     } catch (e) {
       if (!mounted) return;
@@ -193,42 +373,65 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
   }
 
   Future<void> _switchAudioTrack() async {
+    final player = _player;
+    final embeddedTracks = (player?.state.tracks.audio ?? const [])
+        .where((t) => t.id != 'auto' && t.id != 'no')
+        .toList();
     final tracks = widget.title.effectiveAudioTracks;
-    if (tracks.length <= 1) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Audio locked to ${_currentAudio.label}')),
+
+    if (tracks.length > 1) {
+      HapticFeedback.selectionClick();
+      final curIdx = tracks.indexWhere(
+        (t) => t.languageCode == _currentAudio.languageCode,
       );
+      final next = tracks[(curIdx + 1) % tracks.length];
+      final pos = _position;
+      setState(() {
+        _currentAudio = next;
+        _selectedVariant = null;
+        _hlsVariants = const [];
+        _initializing = true;
+      });
+      await _initPlayer(seekAt: pos);
       return;
     }
-    HapticFeedback.selectionClick();
-    final curIdx = tracks.indexWhere(
-      (t) => t.languageCode == _currentAudio.languageCode,
+
+    if (player != null && embeddedTracks.length > 1) {
+      HapticFeedback.selectionClick();
+      final curId = player.state.track.audio.id;
+      final curIdx = embeddedTracks.indexWhere((t) => t.id == curId);
+      final nextTrack = embeddedTracks[(curIdx + 1) % embeddedTracks.length];
+      await player.setAudioTrack(nextTrack);
+      final trackName = nextTrack.title ?? nextTrack.language ?? 'Track ${nextTrack.id}';
+      _showScreenBanner('Audio • $trackName');
+      setState(() {});
+      return;
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Audio locked to ${_currentAudio.label}')),
     );
-    final next = tracks[(curIdx + 1) % tracks.length];
-    final pos = _controller?.value.position ?? Duration.zero;
-    setState(() {
-      _currentAudio = next;
-      _initializing = true;
-    });
-    await _initPlayer(seekAt: pos);
   }
 
-  void _onPlayerTick() {
-    if (!mounted || _controller == null) return;
-    final val = _controller!.value;
-    if (val.isInitialized && val.duration.inSeconds > 0) {
-      final frac = val.position.inSeconds / val.duration.inSeconds;
-      PreferencesService.instance.saveProgress(widget.title.id, frac);
-    }
-    setState(() {});
+  Future<void> _selectHlsVariant(HlsQualityVariant variant) async {
+    HapticFeedback.selectionClick();
+    final pos = _position;
+    setState(() {
+      _selectedVariant = variant;
+      _showQualityMenu = false;
+      _initializing = true;
+    });
+    _showScreenBanner('Quality • ${variant.label}');
+    await _initPlayer(seekAt: pos, overrideStreamUrl: variant.url);
   }
 
   @override
   void dispose() {
     _hideTimer?.cancel();
     _bannerTimer?.cancel();
-    _controller?.removeListener(_onPlayerTick);
-    _controller?.dispose();
+    unawaited(_clearSubscriptions());
+    unawaited(_player?.dispose());
     DeviceControlsService.resetBrightness();
     DeviceControlsService.setCutoutMode(false);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -239,10 +442,11 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
   void _scheduleAutoHide() {
     _hideTimer?.cancel();
     _hideTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted && (_controller?.value.isPlaying ?? false) && !_isLocked) {
+      if (mounted && _isPlaying && !_isLocked) {
         setState(() {
           _showControls = false;
           _showScreenMenu = false;
+          _showQualityMenu = false;
         });
       }
     });
@@ -251,7 +455,10 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
   void _toggleControls() {
     setState(() {
       _showControls = !_showControls;
-      if (!_showControls) _showScreenMenu = false;
+      if (!_showControls) {
+        _showScreenMenu = false;
+        _showQualityMenu = false;
+      }
     });
     if (_showControls) _scheduleAutoHide();
   }
@@ -275,69 +482,54 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
     _scheduleAutoHide();
   }
 
-  /// Renders the native video texture at full pixel clarity (no downsampling or blur).
-  Widget _buildAdjustedVideoSurface(VideoPlayerController ctrl) {
-    final nativeSize = ctrl.value.size;
-    final ratio = ctrl.value.aspectRatio > 0 ? ctrl.value.aspectRatio : (16 / 9);
-    final videoWidth =
-        nativeSize.width > 0 ? nativeSize.width : (ratio * 1920.0);
-    final videoHeight = nativeSize.height > 0 ? nativeSize.height : 1920.0;
+  Widget _buildAdjustedVideoSurface(VideoController vc) {
+    final BoxFit boxFit;
+    double? aspectRatio;
+    double baseScale = 1.0;
 
-    final rawVideo = SizedBox(
-      width: videoWidth,
-      height: videoHeight,
-      child: VideoPlayer(ctrl),
-    );
-
-    final Widget fitted;
     switch (_fitMode) {
       case VideoFitMode.fit:
-        fitted = SizedBox.expand(
-          child: FittedBox(fit: BoxFit.contain, child: rawVideo),
-        );
+        boxFit = BoxFit.contain;
       case VideoFitMode.fill:
-        fitted = SizedBox.expand(
-          child: FittedBox(fit: BoxFit.cover, child: rawVideo),
-        );
+        boxFit = BoxFit.cover;
       case VideoFitMode.stretch:
-        fitted = SizedBox.expand(
-          child: FittedBox(fit: BoxFit.fill, child: rawVideo),
-        );
+        boxFit = BoxFit.fill;
       case VideoFitMode.wide16x9:
-        fitted = Center(
-          child: AspectRatio(
-            aspectRatio: 16 / 9,
-            child: FittedBox(fit: BoxFit.fill, child: rawVideo),
-          ),
-        );
+        boxFit = BoxFit.fill;
+        aspectRatio = 16 / 9;
       case VideoFitMode.zoom125:
-        fitted = SizedBox.expand(
-          child: Transform.scale(
-            scale: 1.25,
-            child: FittedBox(fit: BoxFit.contain, child: rawVideo),
-          ),
-        );
+        boxFit = BoxFit.contain;
+        baseScale = 1.25;
     }
 
+    final videoWidget = Video(
+      controller: vc,
+      controls: NoVideoControls,
+      fit: boxFit,
+      aspectRatio: aspectRatio,
+      filterQuality: FilterQuality.high,
+      wakelock: true,
+    );
+
+    final effectiveScale = baseScale * _pinchScale;
     return SizedBox.expand(
       child: ClipRect(
-        child: Transform.scale(
-          scale: _pinchScale,
-          child: fitted,
-        ),
+        child: (effectiveScale - 1.0).abs() > 0.01
+            ? Transform.scale(scale: effectiveScale, child: videoWidget)
+            : videoWidget,
       ),
     );
   }
 
   Future<void> _seekBy(int seconds, {required bool leftSide}) async {
-    final ctrl = _controller;
-    if (ctrl == null || !ctrl.value.isInitialized) return;
+    final player = _player;
+    if (player == null || !_isReady) return;
     HapticFeedback.lightImpact();
-    final target = ctrl.value.position + Duration(seconds: seconds);
+    final target = _position + Duration(seconds: seconds);
     final clamped = target < Duration.zero
         ? Duration.zero
-        : (target > ctrl.value.duration ? ctrl.value.duration : target);
-    await ctrl.seekTo(clamped);
+        : (target > _duration ? _duration : target);
+    await player.seek(clamped);
     setState(() {
       _seekRippleLeft = leftSide;
       _seekRippleText = seconds < 0 ? '-10s' : '+10s';
@@ -367,9 +559,11 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
   }
 
   String _metadataSubtitle() {
+    final resH = _player?.state.height;
     final parts = <String>[
       '${widget.title.releaseYear}',
       if (widget.title.languageLabel.isNotEmpty) widget.title.languageLabel,
+      if (resH != null && resH >= 360) '${resH}p',
       widget.title.durationLabel,
     ];
     return parts.join('  •  ');
@@ -377,10 +571,11 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ctrl = _controller;
-    final initialized = ctrl != null && ctrl.value.isInitialized;
-    final position = initialized ? ctrl.value.position : Duration.zero;
-    final duration = initialized ? ctrl.value.duration : const Duration(minutes: 1);
+    final vc = _videoController;
+    final player = _player;
+    final initialized = vc != null && player != null && _isReady;
+    final position = _position;
+    final duration = _duration.inSeconds > 0 ? _duration : const Duration(minutes: 1);
     final totalSecs = duration.inSeconds.clamp(1, 999999).toDouble();
     final currentSecs = _isHorizontalSwiping
         ? _swipeTargetSec.toDouble().clamp(0.0, totalSecs)
@@ -400,7 +595,6 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Pure black theater canvas + full-clarity video surface
           Center(
             child: _initializing
                 ? const CircularProgressIndicator(color: Colors.white)
@@ -501,10 +695,11 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                       ),
                     ),
                   )
-                : _buildAdjustedVideoSurface(ctrl!),
+                : (vc != null
+                    ? _buildAdjustedVideoSurface(vc)
+                    : const SizedBox.shrink()),
           ),
 
-          // Dim cinema contrast veil when user toggles Dim ON (keeps picture clean)
           if (_cinemaDim && _error == null)
             IgnorePointer(
               child: Container(color: Colors.black.withValues(alpha: 0.18)),
@@ -596,8 +791,8 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                         _volume = nextVol;
                       });
                       await DeviceControlsService.setVolume(nextVol);
-                      await _controller?.setVolume(
-                        nextVol <= 0.01 ? 0.0 : 1.0,
+                      await _player?.setVolume(
+                        nextVol <= 0.01 ? 0.0 : 100.0,
                       );
                     }
                   },
@@ -611,7 +806,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                         initialized) {
                       final target = _swipeTargetSec;
                       setState(() => _isHorizontalSwiping = false);
-                      await ctrl.seekTo(Duration(seconds: target));
+                      await player.seek(Duration(seconds: target));
                     }
                     _gestureMode = _GestureMode.none;
                     if (_showBrightnessHud || _showVolumeHud) {
@@ -630,7 +825,6 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
               onTap: _toggleControls,
             ),
 
-          // Horizontal Push-Swipe Seek Live Indicator (Replaces Center -10/+10 Buttons)
           if (_isHorizontalSwiping)
             Align(
               alignment: const Alignment(0, -0.34),
@@ -671,7 +865,6 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
               ),
             ),
 
-          // Double-tap subtle white seek feedback
           if (_seekRippleText != null && !_isHorizontalSwiping)
             Align(
               alignment: _seekRippleLeft
@@ -699,7 +892,6 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
               ),
             ),
 
-          // Option 4 Hairline Brightness (Left) & Volume (Right) Needles in Pure White
           if ((_showControls && !_isLocked && _error == null) ||
               _showBrightnessHud)
             _edgeHairlineHud(
@@ -745,7 +937,6 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
               ),
             ),
 
-          // Option 4 Minimalist White HUD Controls Overlay
           if (_showControls)
             Container(
               decoration: const BoxDecoration(
@@ -770,7 +961,6 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      // Minimal Whisper Top Strip
                       Row(
                         children: [
                           if (!_isLocked)
@@ -864,18 +1054,12 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                         ],
                       ),
 
-                      // Clean Single Center Play / Pause Ring (No -10 / +10 buttons, swipe instead)
                       if (!_isLocked && initialized)
                         GestureDetector(
                           onTap: () {
                             HapticFeedback.selectionClick();
-                            if (ctrl.value.isPlaying) {
-                              ctrl.pause();
-                            } else {
-                              ctrl.play();
-                              _scheduleAutoHide();
-                            }
-                            setState(() {});
+                            player.playOrPause();
+                            _scheduleAutoHide();
                           },
                           child: Container(
                             width: 64,
@@ -889,7 +1073,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                               ),
                             ),
                             child: Icon(
-                              ctrl.value.isPlaying
+                              _isPlaying
                                   ? Icons.pause_rounded
                                   : Icons.play_arrow_rounded,
                               size: 34,
@@ -900,7 +1084,6 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                       else
                         const SizedBox.shrink(),
 
-                      // Option 4 Ticked Hairline Timeline + White Minimal Pills (No 1080p Pill)
                       if (!_isLocked)
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -948,7 +1131,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                       GestureDetector(
                                         onTap: () async {
                                           HapticFeedback.mediumImpact();
-                                          await ctrl.seekTo(
+                                          await player.seek(
                                             Duration(seconds: introEnd + 1),
                                           );
                                         },
@@ -1095,7 +1278,74 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                   ),
                                 ),
                               ),
-                            // Option 4 Hairline Track with Subtle Vertical Ticks
+                            if (_showQualityMenu && _hlsVariants.length > 1)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.85,
+                                        ),
+                                        borderRadius: BorderRadius.circular(99),
+                                        border: Border.all(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.35,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: _hlsVariants.map((variant) {
+                                          final active =
+                                              _selectedVariant?.url ==
+                                                  variant.url;
+                                          return Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 3,
+                                            ),
+                                            child: GestureDetector(
+                                              onTap: () =>
+                                                  _selectHlsVariant(variant),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 11,
+                                                  vertical: 4,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: active
+                                                      ? Colors.white
+                                                      : Colors.transparent,
+                                                  borderRadius:
+                                                      BorderRadius.circular(99),
+                                                ),
+                                                child: Text(
+                                                  variant.label,
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: active
+                                                        ? Colors.black
+                                                        : Colors.white,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        }).toList(),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             SizedBox(
                               height: 28,
                               child: Stack(
@@ -1144,7 +1394,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                         setState(() => _scrubSeconds = v);
                                       },
                                       onChangeEnd: (v) async {
-                                        await ctrl?.seekTo(
+                                        await player?.seek(
                                           Duration(seconds: v.round()),
                                         );
                                         setState(() => _isScrubbing = false);
@@ -1156,7 +1406,6 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            // Bottom Pills Left (Screen, Speed, Audio — No 1080p Pill) + Timestamp Right
                             Row(
                               children: [
                                 Expanded(
@@ -1174,13 +1423,35 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                               (_pinchScale - 1.0).abs() >= 0.02,
                                           onTap: () {
                                             HapticFeedback.selectionClick();
-                                            setState(
-                                              () => _showScreenMenu =
-                                                  !_showScreenMenu,
-                                            );
+                                            setState(() {
+                                              _showScreenMenu =
+                                                  !_showScreenMenu;
+                                              if (_showScreenMenu) {
+                                                _showQualityMenu = false;
+                                              }
+                                            });
                                             _scheduleAutoHide();
                                           },
                                         ),
+                                        if (_hlsVariants.length > 1) ...[
+                                          const SizedBox(width: 8),
+                                          _hudPill(
+                                            label:
+                                                'Quality • ${_selectedVariant?.label ?? _hlsVariants.first.label}',
+                                            active: _showQualityMenu,
+                                            onTap: () {
+                                              HapticFeedback.selectionClick();
+                                              setState(() {
+                                                _showQualityMenu =
+                                                    !_showQualityMenu;
+                                                if (_showQualityMenu) {
+                                                  _showScreenMenu = false;
+                                                }
+                                              });
+                                              _scheduleAutoHide();
+                                            },
+                                          ),
+                                        ],
                                         const SizedBox(width: 8),
                                         _hudPill(
                                           label: 'Speed • ${_playbackSpeed}x',
@@ -1201,7 +1472,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                             setState(
                                               () => _playbackSpeed = next,
                                             );
-                                            await ctrl?.setPlaybackSpeed(next);
+                                            await player?.setRate(next);
                                             _scheduleAutoHide();
                                           },
                                         ),

@@ -1104,4 +1104,27 @@ void main() {
       expect(tester.getTopLeft(activeHeroFinder).dy, lessThan(heroBox.top + 30));
     },
   );
+
+  test('parseHlsQualityVariants sorts highest resolution first to avoid 360p blur', () {
+    const master = '''#EXTM3U
+#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=514000,RESOLUTION=640x360
+low/index.m3u8
+#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=928000,RESOLUTION=832x468
+med/index.m3u8
+#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=4800000,RESOLUTION=1920x1080
+high/index.m3u8
+''';
+    final variants = parseHlsQualityVariants(
+      master,
+      Uri.parse('https://cdn.example.com/videos/123/master.m3u8'),
+    );
+    expect(variants.length, equals(3));
+    expect(variants.first.height, equals(1080));
+    expect(variants.first.label, equals('1080p'));
+    expect(
+      variants.first.url,
+      equals('https://cdn.example.com/videos/123/high/index.m3u8'),
+    );
+    expect(variants.last.height, equals(360));
+  });
 }

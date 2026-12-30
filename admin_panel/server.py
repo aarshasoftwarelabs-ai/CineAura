@@ -20,6 +20,11 @@ HOST = os.environ.get("HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.
 
 _DOH_IP_CACHE = None
 _AUTH_SESSION = {"access_token": None, "refresh_token": None, "email": None}
+_VIDEO_EXTS = (".mp4", ".mkv", ".mov", ".webm", ".m4v")
+_LOCAL_MEDIA_STATE = {
+    "dir": os.path.join(os.path.expanduser("~"), "Videos"),
+    "tunnel_url": "",
+}
 
 ENV_KEYS = (
     "TMDB_API_KEY",
@@ -427,6 +432,22 @@ class AdminHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True})
             return
 
+        if parsed.path.startswith("/media/"):
+            rel_name = urllib.parse.unquote(parsed.path[len("/media/"):]).lstrip("/\\")
+            media_root = os.path.realpath(_LOCAL_MEDIA_STATE["dir"])
+            candidate = os.path.realpath(os.path.join(media_root, rel_name))
+            ext = os.path.splitext(candidate)[1].lower()
+            if (
+                not rel_name
+                or ext not in _VIDEO_EXTS
+                or os.path.commonpath([media_root, candidate]) != media_root
+                or not os.path.isfile(candidate)
+            ):
+                self._send_json(404, {"error": "Video file not found"})
+                return
+            self._stream_video_file(candidate, ext)
+            return
+
         if parsed.path in ("/", "/index.html"):
             with open(HTML_PATH, "rb") as f:
                 content = f.read()
@@ -596,6 +617,39 @@ class AdminHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"titles": all_titles})
             return
 
+        if parsed.path == "/api/local-media/list":
+            media_dir = _LOCAL_MEDIA_STATE["dir"]
+            files = []
+            if os.path.isdir(media_dir):
+                for root_walk, _, fnames in os.walk(media_dir):
+                    for fn in sorted(fnames):
+                        if os.path.splitext(fn)[1].lower() not in _VIDEO_EXTS:
+                            continue
+                        full_p = os.path.join(root_walk, fn)
+                        rel_p = os.path.relpath(full_p, media_dir).replace("\\", "/")
+                        try:
+                            sz = os.path.getsize(full_p)
+                        except OSError:
+                            sz = 0
+                        files.append(
+                            {
+                                "name": fn,
+                                "relPath": rel_p,
+                                "sizeMb": round(sz / (1024 * 1024)),
+                            }
+                        )
+                    if len(files) >= 120:
+                        break
+            self._send_json(
+                200,
+                {
+                    "dir": media_dir,
+                    "tunnelUrl": _LOCAL_MEDIA_STATE.get("tunnel_url", ""),
+                    "files": files,
+                },
+            )
+            return
+
         if parsed.path == "/api/supabase/requests":
             sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
             sb_key = env.get("SUPABASE_ANON_KEY") or ""
@@ -617,6 +671,60 @@ class AdminHandler(BaseHTTPRequestHandler):
             return
 
         self._send_json(404, {"error": "Not found"})
+
+    def _stream_video_file(self, file_path, ext):
+        mime = {
+            ".mp4": "video/mp4",
+            ".m4v": "video/mp4",
+            ".mkv": "video/x-matroska",
+            ".mov": "video/quicktime",
+            ".webm": "video/webm",
+        }.get(ext, "application/octet-stream")
+        file_size = os.path.getsize(file_path)
+        range_hdr = self.headers.get("Range")
+        start = 0
+        end = file_size - 1
+        status = 200
+        if range_hdr and range_hdr.startswith("bytes="):
+            spec = range_hdr[6:].split(",")[0].strip()
+            if "-" in spec:
+                s_str, e_str = spec.split("-", 1)
+                if s_str:
+                    start = max(0, int(s_str))
+                    end = min(file_size - 1, int(e_str)) if e_str else file_size - 1
+                elif e_str:
+                    suffix = int(e_str)
+                    start = max(0, file_size - suffix)
+                    end = file_size - 1
+            if start >= file_size or start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{file_size}")
+                self.end_headers()
+                return
+            status = 206
+
+        length = end - start + 1
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(length))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+        self.end_headers()
+
+        try:
+            with open(file_path, "rb") as f:
+                f.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = f.read(min(262144, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -642,6 +750,22 @@ class AdminHandler(BaseHTTPRequestHandler):
 
         if not self._is_panel_unlocked(env):
             self._send_json(401, {"ok": False, "message": "Panel locked. Unlock first."})
+            return
+
+        if parsed.path == "/api/local-media/config":
+            next_dir = (body.get("dir") or "").strip()
+            next_tunnel = (body.get("tunnelUrl") or "").strip().rstrip("/")
+            if next_dir:
+                _LOCAL_MEDIA_STATE["dir"] = next_dir
+            _LOCAL_MEDIA_STATE["tunnel_url"] = next_tunnel
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "dir": _LOCAL_MEDIA_STATE["dir"],
+                    "tunnelUrl": _LOCAL_MEDIA_STATE["tunnel_url"],
+                },
+            )
             return
 
         if parsed.path == "/api/supabase/signin":
@@ -872,6 +996,60 @@ class AdminHandler(BaseHTTPRequestHandler):
             return
 
         self._send_json(404, {"error": "Not found"})
+
+    def _stream_video_file(self, file_path, ext):
+        mime = {
+            ".mp4": "video/mp4",
+            ".m4v": "video/mp4",
+            ".mkv": "video/x-matroska",
+            ".mov": "video/quicktime",
+            ".webm": "video/webm",
+        }.get(ext, "application/octet-stream")
+        file_size = os.path.getsize(file_path)
+        range_hdr = self.headers.get("Range")
+        start = 0
+        end = file_size - 1
+        status = 200
+        if range_hdr and range_hdr.startswith("bytes="):
+            spec = range_hdr[6:].split(",")[0].strip()
+            if "-" in spec:
+                s_str, e_str = spec.split("-", 1)
+                if s_str:
+                    start = max(0, int(s_str))
+                    end = min(file_size - 1, int(e_str)) if e_str else file_size - 1
+                elif e_str:
+                    suffix = int(e_str)
+                    start = max(0, file_size - suffix)
+                    end = file_size - 1
+            if start >= file_size or start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{file_size}")
+                self.end_headers()
+                return
+            status = 206
+
+        length = end - start + 1
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(length))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+        self.end_headers()
+
+        try:
+            with open(file_path, "rb") as f:
+                f.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = f.read(min(262144, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
 
 
 if __name__ == "__main__":
