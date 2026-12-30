@@ -604,6 +604,48 @@ def http_json(url, method="GET", headers=None, payload=None):
         return e.code, parsed
 
 
+def _resolve_local_media_file(rel_name):
+    cleaned_rel = (rel_name or "").lstrip("/\\")
+    if not cleaned_rel:
+        return None, None
+    media_root = os.path.realpath(_LOCAL_MEDIA_STATE["dir"])
+    candidate = os.path.realpath(os.path.join(media_root, cleaned_rel))
+    ext = os.path.splitext(candidate)[1].lower()
+    if (
+        ext in _VIDEO_EXTS
+        and os.path.commonpath([media_root, candidate]) == media_root
+        and os.path.isfile(candidate)
+    ):
+        return candidate, ext
+
+    # Fallback: match renamed movie file in root media directory by normalized title tokens.
+    req_base = clean_title_for_tmdb(os.path.basename(cleaned_rel)).lower()
+    req_tokens = [t for t in re.split(r"[^a-z0-9]+", req_base) if len(t) >= 2]
+    if not req_tokens or not os.path.isdir(media_root):
+        return None, None
+    req_set = set(req_tokens)
+    best_match = None
+    best_score = 0
+    try:
+        for fn in os.listdir(media_root):
+            f_ext = os.path.splitext(fn)[1].lower()
+            if f_ext not in _VIDEO_EXTS:
+                continue
+            cand_path = os.path.realpath(os.path.join(media_root, fn))
+            if not os.path.isfile(cand_path):
+                continue
+            fn_base = clean_title_for_tmdb(fn).lower()
+            fn_tokens = set(t for t in re.split(r"[^a-z0-9]+", fn_base) if len(t) >= 2)
+            overlap = len(req_set & fn_tokens)
+            needed = len(req_set) if len(req_set) <= 2 else max(2, len(req_set) - 1)
+            if overlap >= needed and overlap > best_score:
+                best_score = overlap
+                best_match = (cand_path, f_ext)
+    except OSError:
+        return None, None
+    return best_match if best_match else (None, None)
+
+
 class AdminHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -646,16 +688,9 @@ class AdminHandler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path.startswith("/media/"):
-            rel_name = urllib.parse.unquote(parsed.path[len("/media/"):]).lstrip("/\\")
-            media_root = os.path.realpath(_LOCAL_MEDIA_STATE["dir"])
-            candidate = os.path.realpath(os.path.join(media_root, rel_name))
-            ext = os.path.splitext(candidate)[1].lower()
-            if (
-                not rel_name
-                or ext not in _VIDEO_EXTS
-                or os.path.commonpath([media_root, candidate]) != media_root
-                or not os.path.isfile(candidate)
-            ):
+            rel_name = urllib.parse.unquote(parsed.path[len("/media/"):])
+            candidate, ext = _resolve_local_media_file(rel_name)
+            if not candidate:
                 self._send_json(404, {"error": "Video file not found"})
                 return
             self._stream_video_file(candidate, ext, head_only=True)
@@ -677,16 +712,9 @@ class AdminHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path.startswith("/media/"):
-            rel_name = urllib.parse.unquote(parsed.path[len("/media/"):]).lstrip("/\\")
-            media_root = os.path.realpath(_LOCAL_MEDIA_STATE["dir"])
-            candidate = os.path.realpath(os.path.join(media_root, rel_name))
-            ext = os.path.splitext(candidate)[1].lower()
-            if (
-                not rel_name
-                or ext not in _VIDEO_EXTS
-                or os.path.commonpath([media_root, candidate]) != media_root
-                or not os.path.isfile(candidate)
-            ):
+            rel_name = urllib.parse.unquote(parsed.path[len("/media/"):])
+            candidate, ext = _resolve_local_media_file(rel_name)
+            if not candidate:
                 self._send_json(404, {"error": "Video file not found"})
                 return
             self._stream_video_file(candidate, ext)
@@ -1371,12 +1399,32 @@ class AdminHandler(BaseHTTPRequestHandler):
             pass
 
 
+def _tunnel_health_ok(url):
+    if not url:
+        return False
+    try:
+        with urllib.request.urlopen(f"{url}/health", timeout=6) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
 def _tunnel_watchdog_loop():
+    global _TUNNEL_PROC
     last_synced = ""
     while True:
         try:
-            running = bool(_TUNNEL_PROC and _TUNNEL_PROC.poll() is None and _LOCAL_MEDIA_STATE.get("tunnel_url"))
-            if not running:
+            cur_url = _LOCAL_MEDIA_STATE.get("tunnel_url", "")
+            proc_alive = bool(_TUNNEL_PROC and _TUNNEL_PROC.poll() is None)
+            healthy = proc_alive and cur_url and _tunnel_health_ok(cur_url)
+            if not healthy:
+                if proc_alive:
+                    try:
+                        _TUNNEL_PROC.terminate()
+                    except Exception:
+                        pass
+                    _TUNNEL_PROC = None
+                _LOCAL_MEDIA_STATE["tunnel_url"] = ""
                 ok, url = start_free_tunnel()
                 if ok and url and url != last_synced:
                     synced = sync_tunnel_url_to_supabase(url)
@@ -1384,7 +1432,7 @@ def _tunnel_watchdog_loop():
                     print(f"[Tunnel] LIVE: {url} (auto-synced {synced} Supabase stream URLs)")
         except Exception:
             pass
-        time.sleep(25)
+        time.sleep(15)
 
 
 if __name__ == "__main__":

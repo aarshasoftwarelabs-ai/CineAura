@@ -258,9 +258,22 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
             : widget.title.id;
         final vaultUri = await DownloadVaultService.instance
             .getOfflinePlaybackUri(itemId);
-        final fallbackUrl = _currentAudio.streamUrl.isNotEmpty
+        var fallbackUrl = _currentAudio.streamUrl.isNotEmpty
             ? _currentAudio.streamUrl
             : (widget.episode?.streamUrl ?? widget.title.streamUrl);
+        if (vaultUri == null &&
+            widget.title.id.startsWith('sb_') &&
+            _currentAudio.streamUrl == widget.title.streamUrl) {
+          final freshUrl = await CatalogService.instance
+              .fetchFreshStreamUrl(
+                widget.title.id,
+                episodeId: widget.episode?.id,
+              )
+              .timeout(const Duration(milliseconds: 2200), onTimeout: () => null);
+          if (freshUrl != null && freshUrl.isNotEmpty) {
+            fallbackUrl = freshUrl;
+          }
+        }
         if (vaultUri == null && fallbackUrl.trim().isEmpty) {
           if (!mounted) return;
           setState(() {
@@ -419,6 +432,29 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
         _initializing = false;
       });
     }
+  }
+
+  Future<void> _handleRetry() async {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _error = null;
+      _initializing = true;
+      _retriedFreshUrl = false;
+    });
+    String? fresh;
+    if (widget.title.id.startsWith('sb_')) {
+      fresh = await CatalogService.instance
+          .fetchFreshStreamUrl(
+            widget.title.id,
+            episodeId: widget.episode?.id,
+          )
+          .timeout(const Duration(seconds: 4), onTimeout: () => null);
+    }
+    if (!mounted) return;
+    await _initPlayer(
+      seekAt: _position > Duration.zero ? _position : null,
+      overrideStreamUrl: (fresh != null && fresh.isNotEmpty) ? fresh : null,
+    );
   }
 
   Future<void> _switchAudioTrack() async {
@@ -723,13 +759,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                 label: const Text('Watch Trailer'),
                               ),
                               OutlinedButton(
-                                onPressed: () {
-                                  setState(() {
-                                    _error = null;
-                                    _initializing = true;
-                                  });
-                                  _initPlayer();
-                                },
+                                onPressed: _handleRetry,
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: Colors.white,
                                   side: BorderSide(
@@ -1103,7 +1133,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                         ],
                       ),
 
-                      if (!_isLocked && initialized)
+                      if (!_isLocked && initialized && _error == null)
                         GestureDetector(
                           onTap: () {
                             HapticFeedback.selectionClick();
