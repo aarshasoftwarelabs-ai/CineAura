@@ -5,6 +5,7 @@ import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
 import '../../widgets/ambient_glow_background.dart';
+import '../../widgets/card_deal_poster_rail.dart';
 import '../../widgets/cinema_peek_overlay.dart';
 import '../../widgets/poster_image.dart';
 import '../../widgets/shimmer_skeleton.dart';
@@ -179,12 +180,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(height: 22),
                     if (_releaseFilter == ReleaseStatusFilter.comingSoon) ...[
-                      _buildSectionTitle(
-                        'Coming Soon • Release Dates',
+                      _buildDealRail(
+                        title: 'Coming Soon • Release Dates',
                         badge: 'UPCOMING',
+                        items: _comingSoonSorted,
+                        showRank: false,
                       ),
-                      const SizedBox(height: 12),
-                      _buildPosterRail(_comingSoonSorted, showRank: false),
                     ] else if (_selectedCategory == MediaCategory.all) ...[
                       _buildCategoryRail(
                         title: 'Gujarati Cinema',
@@ -213,44 +214,38 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       if (_releaseFilter == ReleaseStatusFilter.all &&
                           _comingSoonSorted.isNotEmpty) ...[
-                        _buildSectionTitle(
-                          'Coming Soon • Mark Your Calendar',
+                        _buildDealRail(
+                          title: 'Coming Soon • Mark Your Calendar',
                           badge: 'DATES',
+                          items: _comingSoonSorted,
+                          showRank: false,
                         ),
-                        const SizedBox(height: 12),
-                        _buildPosterRail(_comingSoonSorted, showRank: false),
                         const SizedBox(height: 22),
                       ],
                     ] else ...[
-                      _buildSectionTitle(
-                        '${_selectedCategory.label} • Released',
+                      _buildDealRail(
+                        title: '${_selectedCategory.label} • Released',
                         badge: 'NOW STREAMING',
-                      ),
-                      const SizedBox(height: 12),
-                      _buildPosterRail(
-                        filtered.where((m) => m.isReleasedNow).toList(),
+                        items: filtered.where((m) => m.isReleasedNow).toList(),
                         showRank: false,
                       ),
                       if (_releaseFilter == ReleaseStatusFilter.all &&
                           _comingSoonSorted.isNotEmpty) ...[
                         const SizedBox(height: 22),
-                        _buildSectionTitle(
-                          '${_selectedCategory.label} • Coming Soon',
+                        _buildDealRail(
+                          title: '${_selectedCategory.label} • Coming Soon',
                           badge: 'UPCOMING',
+                          items: _comingSoonSorted,
+                          showRank: false,
                         ),
-                        const SizedBox(height: 12),
-                        _buildPosterRail(_comingSoonSorted, showRank: false),
                       ],
                     ],
                     const SizedBox(height: 14),
-                    _buildSectionTitle(
-                      _releaseFilter == ReleaseStatusFilter.comingSoon
+                    _buildDealRail(
+                      title: _releaseFilter == ReleaseStatusFilter.comingSoon
                           ? 'Releasing Next'
                           : 'Top Picks • Gujarat & India',
-                    ),
-                    const SizedBox(height: 12),
-                    _buildPosterRail(
-                      _releaseFilter == ReleaseStatusFilter.comingSoon
+                      items: _releaseFilter == ReleaseStatusFilter.comingSoon
                           ? _comingSoonSorted
                           : filtered.where((m) => m.isReleasedNow).toList(),
                       showRank: true,
@@ -742,108 +737,20 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildPosterRail(List<MediaTitle> items, {required bool showRank}) {
-    return SizedBox(
-      height: 196,
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 18),
-        scrollDirection: Axis.horizontal,
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 12),
-        itemBuilder: (context, index) {
-          final title = items[index];
-          return GestureDetector(
-            onTap: () => widget.onOpenDetail(title),
-            onLongPress: () => _openPeek(title),
-            child: SizedBox(
-              width: 126,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          PosterImage(
-                            url: title.posterUrl,
-                            memCacheWidth: 360,
-                          ),
-                          const DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.transparent,
-                                  Color(0xAA090A0F),
-                                ],
-                              ),
-                            ),
-                          ),
-                          if (showRank)
-                            Positioned(
-                              left: 8,
-                              bottom: 4,
-                              child: Text(
-                                '${index + 1}',
-                                style: TextStyle(
-                                  fontSize: 36,
-                                  fontWeight: FontWeight.w900,
-                                  color: Colors.white.withValues(alpha: 0.72),
-                                  height: 0.9,
-                                ),
-                              ),
-                            ),
-                          Positioned(
-                            top: 8,
-                            right: 8,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: title.isFullVideoPending
-                                    ? CineAuraTheme.accentAmber
-                                        .withValues(alpha: 0.92)
-                                    : Colors.black.withValues(alpha: 0.65),
-                                borderRadius: BorderRadius.circular(99),
-                              ),
-                              child: Text(
-                                title.smartReleaseBadge,
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: title.isFullVideoPending
-                                      ? Colors.black
-                                      : CineAuraTheme.goldHighlight,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    title.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+  Widget _buildDealRail({
+    required String title,
+    required List<MediaTitle> items,
+    required bool showRank,
+    String? badge,
+  }) {
+    return CardDealPosterRail(
+      title: title,
+      badge: badge,
+      items: items,
+      showRank: showRank,
+      dealTriggerKey: '${_selectedCategory.name}_${_releaseFilter.name}',
+      onTapTitle: widget.onOpenDetail,
+      onLongPressTitle: _openPeek,
     );
   }
 
@@ -859,61 +766,14 @@ class _HomeScreenState extends State<HomeScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildSectionTitle(title, badge: badge),
-        const SizedBox(height: 12),
-        _buildPosterRail(items, showRank: false),
+        _buildDealRail(
+          title: title,
+          badge: badge,
+          items: items,
+          showRank: false,
+        ),
         const SizedBox(height: 22),
       ],
-    );
-  }
-
-  Widget _buildSectionTitle(String title, {String? badge, String? subtitle}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      child: Row(
-        children: [
-          Flexible(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
-            ),
-          ),
-          if (badge != null) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: CineAuraTheme.primaryViolet.withValues(alpha: 0.25),
-                borderRadius: BorderRadius.circular(99),
-                border: Border.all(
-                  color: CineAuraTheme.primaryViolet.withValues(alpha: 0.6),
-                ),
-              ),
-              child: Text(
-                badge,
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFFD8B4FE),
-                ),
-              ),
-            ),
-          ],
-          if (subtitle != null) ...[
-            const SizedBox(width: 8),
-            Text(
-              subtitle,
-              style: const TextStyle(fontSize: 11, color: Color(0xFF9CA3AF)),
-            ),
-          ],
-        ],
-      ),
     );
   }
 

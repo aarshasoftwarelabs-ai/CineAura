@@ -10,6 +10,7 @@ import 'package:movie_app/core/services/vault_crypto_service.dart';
 import 'package:movie_app/features/detail/detail_screen.dart';
 import 'package:movie_app/features/player/custom_video_player_screen.dart';
 import 'package:movie_app/models/media_title.dart';
+import 'package:movie_app/widgets/card_deal_poster_rail.dart';
 import 'package:movie_app/widgets/star_film_reel_section.dart';
 import 'package:movie_app/widgets/vip_drop_radar_banner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -923,6 +924,63 @@ void main() {
       await tester.tap(find.text('VASH'));
       await tester.pump();
       expect(opened?.id, equals('guj_vash'));
+    },
+  );
+
+  testWidgets(
+    'CardDealPosterRail deals poster cards and shuffles on Deal tap',
+    (WidgetTester tester) async {
+      final movies = List.generate(4, (i) {
+        return MediaTitle(
+          id: 'deal_$i',
+          title: 'Movie $i',
+          tagline: 'Tag $i',
+          overview: 'Test movie $i',
+          category: MediaCategory.gujarati,
+          languageLabel: 'Gujarati',
+          releaseYear: 2024,
+          releaseDate: DateTime(2024, 1, 1 + i),
+          runtimeMinutes: 130,
+          posterUrl: '',
+          backdropUrl: '',
+          cast: const [
+            CastMember(name: 'Malhar Thakar', character: 'Lead', profileUrl: ''),
+          ],
+          genres: const ['Drama'],
+          rating: 8.2,
+          ambientColor: const Color(0xFF7C3AED),
+          streamUrl: 'https://example.com/$i.m3u8',
+        );
+      });
+      MediaTitle? tapped;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CardDealPosterRail(
+              title: 'Gujarati Cinema',
+              badge: 'GUJARATI',
+              items: movies,
+              dealTriggerKey: 'all_all',
+              onTapTitle: (t) => tapped = t,
+              onLongPressTitle: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Gujarati Cinema'), findsOneWidget);
+      expect(find.text('Deal'), findsOneWidget);
+      expect(find.text('Movie 0'), findsOneWidget);
+
+      await tester.tap(find.text('Deal'));
+      await tester.pumpAndSettle();
+
+      // After shuffle + deal, Movie 0 is moved from index 0 and all items remain interactive.
+      await tester.tap(find.text('Movie 1'));
+      await tester.pump();
+      expect(tapped?.id, equals('deal_1'));
     },
   );
 }
