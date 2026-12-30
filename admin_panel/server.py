@@ -1200,6 +1200,39 @@ class AdminHandler(BaseHTTPRequestHandler):
             self._send_json(200 if st < 400 else st, {"ok": st < 400, "detail": res})
             return
 
+        if parsed.path == "/api/supabase/clear-all":
+            sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
+            sb_key = env.get("SUPABASE_ANON_KEY") or ""
+            headers = {"apikey": sb_key}
+            if _AUTH_SESSION.get("access_token"):
+                headers["Authorization"] = f"Bearer {_AUTH_SESSION['access_token']}"
+            elif not sb_key.startswith("sb_publishable_"):
+                headers["Authorization"] = f"Bearer {sb_key}"
+            else:
+                self._send_json(
+                    401,
+                    {
+                        "ok": False,
+                        "needsRlsPolicy": False,
+                        "message": "Enter your Supabase Admin Email & Password and click Sign In first.",
+                    },
+                )
+                return
+            st, res = http_json(
+                f"{sb_url}/rest/v1/titles?id=not.is.null",
+                method="DELETE",
+                headers=headers,
+            )
+            if st == 401 and _refresh_supabase_session(sb_url, sb_key):
+                headers["Authorization"] = f"Bearer {_AUTH_SESSION['access_token']}"
+                st, res = http_json(
+                    f"{sb_url}/rest/v1/titles?id=not.is.null",
+                    method="DELETE",
+                    headers=headers,
+                )
+            self._send_json(200 if st < 400 else st, {"ok": st < 400, "detail": res})
+            return
+
         self._send_json(404, {"error": "Not found"})
 
     def _stream_video_file(self, file_path, ext, head_only=False):

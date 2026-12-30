@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CineAura Studio — Browser Admin Panel</title>
+  <title>CineAura Studio — 1080p/4K Publisher</title>
   <style>
     :root {
       --bg: #090a0f;
@@ -27,7 +27,7 @@
       min-height: 100vh;
       padding: 22px 24px 50px;
     }
-    .wrap { max-width: 1240px; margin: 0 auto; }
+    .wrap { max-width: 1220px; margin: 0 auto; }
     header {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
       gap: 14px; margin-bottom: 22px; padding-bottom: 16px;
@@ -47,13 +47,11 @@
       display: inline-flex; align-items: center; gap: 6px;
       padding: 6px 12px; border-radius: 99px; font-size: 12px; font-weight: 700;
       background: rgba(255,255,255,0.06); border: 1px solid var(--card-border); color: var(--text);
-      text-decoration: none; cursor: pointer;
     }
     .pill.ok { border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.14); color: #6ee7b7; }
     .pill.warn { border-color: rgba(245, 158, 11, 0.5); background: rgba(245, 158, 11, 0.15); color: var(--gold); }
-    .pill.cta { background: linear-gradient(90deg, var(--gold), var(--amber)); color: #000; border: none; }
     .grid {
-      display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr); gap: 18px;
+      display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.9fr); gap: 18px;
     }
     @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
     .card {
@@ -62,7 +60,7 @@
     }
     .card-head {
       display: flex; align-items: center; justify-content: space-between;
-      margin-bottom: 14px; gap: 10px;
+      margin-bottom: 12px; gap: 10px; flex-wrap: wrap;
     }
     .card-head h2 { font-size: 15px; font-weight: 800; }
     .row { display: flex; gap: 10px; align-items: center; }
@@ -79,6 +77,7 @@
       cursor: pointer; font-family: inherit; transition: transform 0.12s ease, opacity 0.15s;
     }
     button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn-primary {
       background: linear-gradient(90deg, var(--gold), var(--amber)); color: #000;
     }
@@ -98,9 +97,15 @@
     .chip.active {
       background: rgba(139, 92, 246, 0.28); border-color: var(--gold); color: var(--gold);
     }
-    .tmdb-strip {
-      display: flex; gap: 10px; overflow-x: auto; padding: 12px 2px 4px;
+    .media-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .media-tile {
+      padding: 10px 12px; border-radius: 12px; background: rgba(16, 185, 129, 0.08);
+      border: 1px solid rgba(16, 185, 129, 0.45); cursor: pointer; min-width: 210px; flex: 1 1 210px;
     }
+    .media-tile.selected { border: 2px solid var(--gold); background: rgba(252, 211, 77, 0.12); }
+    .media-tile .title { font-size: 12.5px; font-weight: 800; margin-bottom: 3px; word-break: break-word; }
+    .media-tile .meta { font-size: 11px; color: #6ee7b7; }
+    .tmdb-strip { display: flex; gap: 10px; overflow-x: auto; padding: 12px 2px 4px; }
     .tmdb-card {
       flex: 0 0 104px; border-radius: 12px; overflow: hidden; cursor: pointer;
       border: 1px solid rgba(255,255,255,0.14); background: #0c0d14;
@@ -113,15 +118,7 @@
     .cast-card img { width: 54px; height: 54px; border-radius: 50%; object-fit: cover; background: #1f2937; border: 1px solid rgba(255,255,255,0.16); }
     .cast-card .cname { font-size: 11px; font-weight: 700; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .cast-card .crole { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .gcore-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-    .gcore-item {
-      padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.05);
-      border: 1px solid rgba(255,255,255,0.14); cursor: pointer; min-width: 190px; flex: 1 1 190px;
-    }
-    .gcore-item.ready { border-color: rgba(16, 185, 129, 0.5); }
-    .gcore-item .title { font-size: 12.5px; font-weight: 800; margin-bottom: 3px; }
-    .gcore-item .meta { font-size: 11px; color: #6ee7b7; }
-    .catalog-list { display: flex; flex-direction: column; gap: 10px; max-height: 680px; overflow-y: auto; }
+    .catalog-list { display: flex; flex-direction: column; gap: 10px; max-height: 620px; overflow-y: auto; }
     .cat-row {
       display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 14px;
       background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
@@ -154,7 +151,7 @@
         <div class="logo">CA</div>
         <div>
           <h1>CineAura Studio</h1>
-          <p>Online Admin Panel Protection</p>
+          <p>Admin Panel Lock</p>
         </div>
       </div>
       <label>Enter Admin Panel Password</label>
@@ -163,102 +160,81 @@
       <div id="lockErr" class="msg err"></div>
     </div>
   </div>
+
   <div class="wrap">
     <header>
       <div class="brand">
         <div class="logo">CA</div>
         <div>
-          <h1>CineAura Studio — Chrome Admin Panel</h1>
-          <p>Search TMDB + Select 4K Gcore / Cloudflare R2 Streams + 1-Click Publish to App</p>
+          <h1>CineAura Studio — Direct 1080p / 4K Publisher</h1>
+          <p>Stream Original MP4 / MKV Directly via Free Live Tunnel or Cloudflare R2 (Zero 360p Compression)</p>
         </div>
       </div>
       <div class="badges">
+        <span id="badgeTunnel" class="pill warn">Tunnel: Stopped</span>
         <span id="badgeTmdb" class="pill">TMDB: Checking...</span>
-        <span id="badgeGcore" class="pill">Gcore: Checking...</span>
         <span id="badgeSb" class="pill">Supabase: Checking...</span>
-        <a class="pill cta" href="https://portal.gcore.com/streaming/video/list" target="_blank" rel="noopener">
-          + Upload 4K Video in Gcore ↗
-        </a>
       </div>
     </header>
 
     <div class="grid">
-      <!-- Left Main Publisher Workflow -->
+      <!-- Left Main Clean Workflow -->
       <div>
-        <!-- 1. TMDB Search -->
+        <!-- Step 1: 1080p/4K Movie File + Free Live Tunnel -->
         <div class="card">
           <div class="card-head">
-            <h2>1. Search TMDB (Name or Numeric TMDB ID)</h2>
+            <h2>1. Select 1080p / 4K Movie File (PC Folder or Cloudflare R2)</h2>
+            <div class="row" style="gap:8px">
+              <button id="startTunnelBtn" class="btn-primary" style="padding:7px 12px;font-size:12px" onclick="startFreeTunnel()">▶ Start Free Tunnel</button>
+              <button class="btn-ghost" style="padding:7px 12px;font-size:12px" onclick="loadLocalMediaFiles()">↻ Scan Folder</button>
+            </div>
+          </div>
+          <div class="row wrap">
+            <div style="flex:1;min-width:190px">
+              <label style="margin-top:0">PC Movie Folder</label>
+              <input id="localMediaDir" placeholder="C:\Users\INET\Desktop" />
+            </div>
+            <div style="flex:1;min-width:220px">
+              <label style="margin-top:0">Live Tunnel or Cloudflare R2 URL</label>
+              <input id="localTunnelUrl" placeholder="Click ▶ Start Free Tunnel or paste https://pub-xxx.r2.dev" />
+            </div>
+            <div style="align-self:flex-end">
+              <button class="btn-ghost" onclick="saveLocalMediaConfig()">Apply</button>
+            </div>
+          </div>
+          <div id="tunnelStatusLine" style="font-size:12px;color:var(--muted);margin-top:8px"></div>
+          <div id="localMediaList" class="media-grid">
+            <div style="font-size:12px;color:var(--muted)">Scanning PC movie folder...</div>
+          </div>
+
+          <label style="margin-top:14px">Direct 1080p / 4K Video URL (.mp4 / .mkv / .m3u8)</label>
+          <input id="streamUrl" placeholder="Auto-filled when you tap a movie above, or paste Cloudflare R2 / direct URL" />
+        </div>
+
+        <!-- Step 2: TMDB Auto-Match -->
+        <div class="card">
+          <div class="card-head">
+            <h2>2. TMDB Movie / Web Series Details</h2>
             <div class="chips" style="margin-top:0">
               <span id="typeMovie" class="chip active" onclick="setMediaType(false)">Movies</span>
               <span id="typeTv" class="chip" onclick="setMediaType(true)">TV Series</span>
             </div>
           </div>
           <div class="row">
-            <input id="tmdbQuery" placeholder="Type movie/series name or TMDB ID (e.g. Goldhaana, Dune, 550)" onkeydown="if(event.key==='Enter')searchTmdb()" />
+            <input id="tmdbQuery" placeholder="Auto-searched on movie click, or type movie name / TMDB ID" onkeydown="if(event.key==='Enter')searchTmdb()" />
             <button class="btn-primary" onclick="searchTmdb()">Search</button>
           </div>
           <div id="tmdbResults" class="tmdb-strip"></div>
           <div id="castPreviewWrap" style="display:none;margin-top:10px">
-            <label style="margin-top:4px">Real Cast &amp; Actors Preview (Auto-Synced to App)</label>
+            <label style="margin-top:4px">Real Cast &amp; Actors Preview (Auto-Synced)</label>
             <div id="castPreview" class="cast-strip"></div>
           </div>
         </div>
 
-        <!-- 2. Video Source (Gcore + R2 + MP4 + YouTube) -->
+        <!-- Step 3: Metadata, Sign In & Publish -->
         <div class="card">
           <div class="card-head">
-            <h2>2. 4K / HD Video Source (Gcore VOD / Cloudflare R2 / MP4)</h2>
-            <button class="btn-ghost" onclick="loadGcoreVideos()">↻ Refresh Gcore Videos</button>
-          </div>
-          <div id="gcoreList" class="gcore-strip">
-            <div style="font-size:12px;color:var(--muted)">Loading your Gcore Streaming videos...</div>
-          </div>
-          <div id="gcoreSelectedInfo" style="font-size:12px;color:var(--muted);margin-bottom:10px"></div>
-
-          <div class="chips">
-            <span class="chip active" data-src="r2_hls" onclick="setSourceType('r2_hls', this)">Gcore / R2 HLS (.m3u8)</span>
-            <span class="chip" data-src="r2_mp4" onclick="setSourceType('r2_mp4', this)">R2 / Direct MP4</span>
-            <span class="chip" data-src="youtube_official" onclick="setSourceType('youtube_official', this)">YouTube Full Movie ID</span>
-          </div>
-
-          <div id="urlInputs">
-            <label>Primary Stream URL (.m3u8 or .mp4)</label>
-            <input id="streamUrl" placeholder="https://video.gcore.live/hls/.../master.m3u8 or https://pub-xxx.r2.dev/movie.mp4" />
-            <div id="hindiDubWrap" style="display:block">
-              <label>Hindi Dubbed Stream URL (Optional — for Hollywood Dual-Audio)</label>
-              <input id="hindiDubUrl" placeholder="Optional: https://.../movie-hindi-dub.m3u8" />
-            </div>
-          </div>
-          <div id="ytInputs" style="display:none">
-            <label>YouTube Full Movie Video ID (11 characters)</label>
-            <input id="youtubeId" placeholder="e.g. dQw4w9WgXcQ" />
-          </div>
-
-          <div style="margin-top:14px;padding-top:12px;border-top:1px dashed rgba(255,255,255,0.14)">
-            <div class="row" style="justify-content:space-between;margin-bottom:6px">
-              <span style="font-size:12px;font-weight:800;color:var(--gold)">⚡ Free 1080p / 4K Direct Source (Zero 360p Compression — R2 / PC Folder)</span>
-              <div class="row" style="gap:6px">
-                <button id="startTunnelBtn" class="btn-primary" style="padding:5px 10px;font-size:11.5px" onclick="startFreeTunnel()">▶ Start Free Tunnel</button>
-                <button class="btn-ghost" style="padding:5px 10px;font-size:11.5px" onclick="loadLocalMediaFiles()">↻ Scan PC Folder</button>
-              </div>
-            </div>
-            <div class="row wrap">
-              <input id="localMediaDir" style="flex:1;min-width:170px" placeholder="PC Movie Folder (e.g. C:\Users\INET\Desktop)" />
-              <input id="localTunnelUrl" style="flex:1;min-width:200px" placeholder="Click ▶ Start Free Tunnel (or paste R2 URL)" />
-              <button class="btn-ghost" onclick="saveLocalMediaConfig()">Apply</button>
-            </div>
-            <div id="tunnelStatusLine" style="font-size:11.5px;color:var(--muted);margin-top:6px"></div>
-            <div id="localMediaList" class="gcore-strip" style="margin-top:8px;margin-bottom:0">
-              <div style="font-size:11.5px;color:var(--muted)">Click <b>▶ Start Free Tunnel</b> once above, then tap any movie below!</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 3. Metadata & Publish -->
-        <div class="card">
-          <div class="card-head">
-            <h2>3. Category, Release Date & Publish</h2>
+            <h2>3. Verify Metadata &amp; Publish Live</h2>
             <div class="row" style="gap:8px">
               <button class="btn-ghost" style="padding:5px 10px;font-size:11.5px" onclick="resetPublishForm()">+ Clear Form</button>
               <span id="releaseModePill" class="pill ok">RELEASED</span>
@@ -276,7 +252,7 @@
             </div>
             <div style="flex:1;min-width:170px">
               <label>Backdrop Image URL</label>
-              <input id="backdropInput" placeholder="https://image.tmdb.org/t/p/w780/..." />
+              <input id="backdropInput" placeholder="https://image.tmdb.org/t/p/w1280/..." />
             </div>
           </div>
 
@@ -298,20 +274,20 @@
               <label>Quality</label>
               <select id="qualitySelect">
                 <option value="4K">4K UHD</option>
-                <option value="1080p">1080p HD</option>
+                <option value="1080p" selected>1080p HD</option>
                 <option value="720p">720p</option>
               </select>
             </div>
-            <div style="width:130px">
+            <div style="width:140px">
               <label>Offline Save</label>
               <select id="downloadableSelect">
+                <option value="true" selected>Allow Vault MP4</option>
                 <option value="false">Stream Only</option>
-                <option value="true">Allow Vault MP4</option>
               </select>
             </div>
           </div>
 
-          <label>Supabase Admin Sign-In (Required if RLS asks auth)</label>
+          <label>Supabase Admin Sign-In (Required Once Per Session)</label>
           <div class="row wrap">
             <input id="sbEmail" style="flex:1;min-width:160px" placeholder="Supabase Admin Email" />
             <input id="sbPass" type="password" style="flex:1;min-width:130px" placeholder="Password" />
@@ -333,38 +309,31 @@
         </div>
       </div>
 
-      <!-- Right Sidebar: Live Catalog & Chrome Workflow -->
+      <!-- Right Sidebar: Clean Supabase Catalog + Guide -->
       <div>
         <div class="card">
           <div class="card-head">
-            <h2>Most Requested 4K Uploads</h2>
-            <button class="btn-ghost" onclick="loadTopRequests()">↻ Refresh</button>
-          </div>
-          <div id="requestsList" class="catalog-list" style="max-height:240px">
-            <div style="font-size:12px;color:var(--muted)">No user requests yet.</div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h2 id="publishedCountHeading">Live Published Movies (Supabase)</h2>
-            <button class="btn-ghost" onclick="loadPublishedTitles()">↻ Refresh</button>
+            <h2 id="publishedCountHeading">Live Published Movies</h2>
+            <div class="row" style="gap:6px">
+              <button class="btn-danger" onclick="clearAllSupabaseMovies()">🧹 Clear All</button>
+              <button class="btn-ghost" style="padding:6px 10px;font-size:11.5px" onclick="loadPublishedTitles()">↻ Refresh</button>
+            </div>
           </div>
           <div class="row" style="margin-bottom:10px">
-            <input id="publishedFilterInput" placeholder="Filter published movies (Gujarati, Bollywood, title...)" oninput="renderPublishedTitles()" />
+            <input id="publishedFilterInput" placeholder="Filter movies (name, category...)" oninput="renderPublishedTitles()" />
           </div>
           <div id="publishedList" class="catalog-list">
-            <div style="font-size:12.5px;color:var(--muted)">Loading published titles...</div>
+            <div style="font-size:12.5px;color:var(--muted)">Loading Supabase catalog...</div>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-head"><h2>Quick Chrome Workflow</h2></div>
-          <ol style="padding-left:18px;font-size:12.5px;color:#d1d5db;line-height:1.65">
-            <li>Click <b>+ Upload 4K Video in Gcore</b> above → upload MP4 or <b>Import from Google Drive</b>.</li>
-            <li>Wait until video status turns <b>ready</b> in Gcore, then click <b>↻ Refresh Gcore Videos</b> here.</li>
-            <li>Search the movie in <b>1. Search TMDB</b> → tap a poster to auto-fill metadata &amp; release date.</li>
-            <li>Tap your Gcore video (auto-fills <code>.m3u8</code>) → click <b>Publish Live to CineAura App</b>!</li>
+          <div class="card-head"><h2>Simple 4-Step 1080p/4K Upload Guide</h2></div>
+          <ol style="padding-left:18px;font-size:12.5px;color:#d1d5db;line-height:1.7">
+            <li>Put your 1080p/4K <code>.mp4</code> or <code>.mkv</code> movies in <b>PC Movie Folder</b> (default: <code>Desktop</code>), or host on Cloudflare R2.</li>
+            <li>Click <b>▶ Start Free Tunnel</b> until badge turns green <b>Tunnel: LIVE</b>.</li>
+            <li>Tap your movie card in <b>Step 1</b> — stream URL + TMDB poster/cast fill automatically!</li>
+            <li>Sign in once to Supabase, then tap <b>Publish Live to CineAura App</b>!</li>
           </ol>
         </div>
       </div>
@@ -382,12 +351,9 @@
     let selectedGenres = [];
     let selectedTrailerKey = '';
     let currentCategory = 'hollywood';
-    let currentSourceType = 'r2_hls';
     let isSignedIn = false;
     let isPublishing = false;
     let allPublishedRows = [];
-    let selectedGcoreName = '';
-    let selectedGcoreUrl = '';
     let explicitReleaseDate = false;
 
     const ADMIN_SQL = `grant usage on schema public to anon, authenticated;\ngrant select on public.titles, public.seasons, public.episodes, public.video_sources to anon, authenticated;\ngrant select, insert, update, delete on public.watch_progress, public.watchlist, public.release_alerts to authenticated;\n\nalter table public.titles drop constraint if exists titles_category_check;\nalter table public.titles add constraint titles_category_check check (category in ('hollywood', 'bollywood', 'gujarati', 'south', 'web_series'));\n\ndrop policy if exists "Authenticated admins can write titles" on public.titles;\ncreate policy "Authenticated admins can write titles" on public.titles for all to authenticated using (true) with check (true);\n\ndrop policy if exists "Authenticated admins can write video_sources" on public.video_sources;\ncreate policy "Authenticated admins can write video_sources" on public.video_sources for all to authenticated using (true) with check (true);\n\ngrant insert, update, delete on public.titles, public.video_sources to authenticated;`;
@@ -428,16 +394,6 @@
       document.querySelectorAll('#catChips .chip').forEach(el => {
         el.classList.toggle('active', el.dataset.cat === cat);
       });
-      document.getElementById('hindiDubWrap').style.display = cat === 'hollywood' ? 'block' : 'none';
-    }
-
-    function setSourceType(src, el) {
-      currentSourceType = src;
-      document.querySelectorAll('[data-src]').forEach(c => c.classList.remove('active'));
-      if (el) el.classList.add('active');
-      document.getElementById('urlInputs').style.display = src === 'youtube_official' ? 'none' : 'block';
-      document.getElementById('ytInputs').style.display = src === 'youtube_official' ? 'block' : 'none';
-      document.getElementById('downloadableSelect').value = src === 'r2_mp4' ? 'true' : 'false';
     }
 
     async function loadStatus() {
@@ -453,17 +409,14 @@
       tmdb.textContent = s.tmdbReady ? 'TMDB: Ready' : 'TMDB: Missing Key';
       tmdb.className = 'pill ' + (s.tmdbReady ? 'ok' : 'warn');
 
-      const gc = document.getElementById('badgeGcore');
-      gc.textContent = s.gcoreReady ? 'Gcore VOD: Connected' : 'Gcore: Add Key';
-      gc.className = 'pill ' + (s.gcoreReady ? 'ok' : 'warn');
-
       const sb = document.getElementById('badgeSb');
       isSignedIn = Boolean(s.signedInEmail);
       sb.textContent = s.signedInEmail ? `Supabase: ${s.signedInEmail}` : (s.supabaseReady ? 'Supabase: Ready (Sign In)' : 'Supabase: Missing');
       sb.className = 'pill ' + (s.supabaseReady ? 'ok' : 'warn');
 
-      if (s.r2PublicBaseUrl && !document.getElementById('streamUrl').value) {
-        document.getElementById('streamUrl').placeholder = `${s.r2PublicBaseUrl}/movie.mp4`;
+      const savedEmail = localStorage.getItem('ca_sb_email');
+      if (savedEmail && !document.getElementById('sbEmail').value) {
+        document.getElementById('sbEmail').value = savedEmail;
       }
       return true;
     }
@@ -480,8 +433,37 @@
         await initDashboard();
       } else {
         err.style.display = 'block';
-        err.textContent = 'Wrong password. Check ADMIN_PANEL_PASSWORD in Render Environment.';
+        err.textContent = 'Wrong password.';
       }
+    }
+
+    function cleanFilenameForSearch(raw) {
+      let s = (raw || '').trim();
+      s = s.replace(/\.(mkv|mp4|mov|avi|webm|m3u8|ts)$/i, '');
+      s = s.replace(/\b([A-Za-z])\.([A-Za-z])\.([A-Za-z])\b/g, '$1$2$3');
+      s = s.replace(/[._-]+/g, ' ');
+      s = s.replace(/\s+\b(2160p|1080p|720p|480p|360p|4k|uhd|hdr|web-?dl|webrip|hdrip|bluray|brrip|bdrip|dvdrip|hdts|hdtc|camrip|hdcam|pre-?dvd|jhs|ds4k|amzn|nf|hs|jc|zee5|sonyliv|voot|mx|hindi(?:[\s-]*(?:dubbed|dub|multi))?|multi(?:[\s-]*audio)?|dual[\s-]*audio|ddp\d*|aac\d*|esub|msub|x264|x265|hevc|hdhub4u)\b.*$/i, '');
+      return s.replace(/\s+/g, ' ').trim();
+    }
+
+    function stripTrailingYear(raw) {
+      return (raw || '').replace(/\s+(19\d{2}|20\d{2})$/, '').trim();
+    }
+
+    function normalizedTitleTokens(raw) {
+      return stripTrailingYear(cleanFilenameForSearch(raw))
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter(w => w.length >= 2 && !['the', 'and', 'for', 'part', 'movie'].includes(w));
+    }
+
+    function titlesRoughlyMatch(a, b) {
+      const ta = normalizedTitleTokens(a);
+      const tb = normalizedTitleTokens(b);
+      if (!ta.length || !tb.length) return true;
+      const setB = new Set(tb);
+      return ta.some(t => setB.has(t));
     }
 
     async function searchTmdb(autoPickFirst = false) {
@@ -536,7 +518,6 @@
             setCategory('bollywood');
           }
           else setCategory('hollywood');
-          clearMismatchedStreamForTitle(title);
           loadTmdbDetails(m.id);
         };
         div.onclick = applyHit;
@@ -549,7 +530,7 @@
       const wrap = document.getElementById('castPreviewWrap');
       const strip = document.getElementById('castPreview');
       wrap.style.display = 'block';
-      strip.innerHTML = '<div style="font-size:12px;color:var(--muted)">Loading real actors, photos & trailer...</div>';
+      strip.innerHTML = '<div style="font-size:12px;color:var(--muted)">Loading cast &amp; trailer...</div>';
       try {
         const res = await fetch(`/api/tmdb/details?id=${encodeURIComponent(tmdbId)}&type=${isSeries ? 'tv' : 'movie'}`);
         const d = await res.json();
@@ -576,110 +557,120 @@
       }
     }
 
-    function cleanFilenameForSearch(raw) {
-      let s = (raw || '').trim();
-      s = s.replace(/\.(mkv|mp4|mov|avi|webm|m3u8|ts)$/i, '');
-      s = s.replace(/\b([A-Za-z])\.([A-Za-z])\.([A-Za-z])\b/g, '$1$2$3');
-      s = s.replace(/[._-]+/g, ' ');
-      s = s.replace(/\s+\b(2160p|1080p|720p|480p|360p|4k|uhd|hdr|web-?dl|webrip|hdrip|bluray|brrip|bdrip|dvdrip|hdts|hdtc|camrip|hdcam|pre-?dvd|jhs|ds4k|amzn|nf|hs|jc|zee5|sonyliv|voot|mx|hindi(?:[\s-]*(?:dubbed|dub|multi))?|multi(?:[\s-]*audio)?|dual[\s-]*audio|ddp\d*|aac\d*|esub|msub|x264|x265|hevc|hdhub4u)\b.*$/i, '');
-      return s.replace(/\s+/g, ' ').trim();
-    }
-
-    function stripTrailingYear(raw) {
-      return (raw || '').replace(/\s+(19\d{2}|20\d{2})$/, '').trim();
-    }
-
-    function normalizedTitleTokens(raw) {
-      return stripTrailingYear(cleanFilenameForSearch(raw))
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .split(/\s+/)
-        .filter(w => w.length >= 2 && !['the', 'and', 'for', 'part', 'movie'].includes(w));
-    }
-
-    function titlesRoughlyMatch(a, b) {
-      const ta = normalizedTitleTokens(a);
-      const tb = normalizedTitleTokens(b);
-      if (!ta.length || !tb.length) return true;
-      const setB = new Set(tb);
-      return ta.some(t => setB.has(t));
-    }
-
-    function clearMismatchedStreamForTitle(newTitle) {
-      const curUrl = document.getElementById('streamUrl').value.trim();
-      const info = document.getElementById('gcoreSelectedInfo');
-      if (selectedGcoreName && curUrl && !titlesRoughlyMatch(newTitle, selectedGcoreName)) {
-        document.getElementById('streamUrl').value = '';
-        document.getElementById('hindiDubUrl').value = '';
-        document.getElementById('youtubeId').value = '';
-        selectedGcoreName = '';
-        selectedGcoreUrl = '';
-        if (info) {
-          info.style.color = 'var(--gold)';
-          info.textContent = `Switched movie to "${newTitle}" — previous video URL cleared so wrong movie isn't uploaded.`;
+    async function startFreeTunnel() {
+      const btn = document.getElementById('startTunnelBtn');
+      const st = document.getElementById('tunnelStatusLine');
+      const badge = document.getElementById('badgeTunnel');
+      btn.disabled = true;
+      btn.textContent = 'Connecting...';
+      st.style.color = 'var(--gold)';
+      st.textContent = 'Starting live HTTPS tunnel (approx 3-6 sec)...';
+      try {
+        const res = await fetch('/api/local-media/start-tunnel', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+        const data = await res.json();
+        if (data.ok && data.tunnelUrl) {
+          document.getElementById('localTunnelUrl').value = data.tunnelUrl;
+          badge.textContent = 'Tunnel: LIVE';
+          badge.className = 'pill ok';
+          st.style.color = '#6ee7b7';
+          st.textContent = `Tunnel LIVE: ${data.tunnelUrl} — Tap any movie below!`;
+          const curStream = document.getElementById('streamUrl').value.trim();
+          const m = curStream.match(/^https?:\/\/[^/]+(\/media\/.+)$/);
+          if (m) {
+            document.getElementById('streamUrl').value = data.tunnelUrl + m[1];
+          }
+          await loadLocalMediaFiles();
+        } else {
+          badge.textContent = 'Tunnel: Error';
+          badge.className = 'pill warn';
+          st.style.color = '#fca5a5';
+          st.textContent = `Tunnel error: ${data.error || 'Failed to start'}`;
         }
+      } catch (e) {
+        st.style.color = '#fca5a5';
+        st.textContent = `Tunnel failed: ${e}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '▶ Start Free Tunnel';
       }
     }
 
-    async function loadGcoreVideos() {
-      const wrap = document.getElementById('gcoreList');
-      wrap.innerHTML = '<div style="font-size:12px;color:var(--muted)">Fetching Gcore library...</div>';
-      const res = await fetch('/api/gcore/videos');
-      const data = await res.json();
-      if (!res.ok) {
-        wrap.innerHTML = `<div style="font-size:12px;color:#fca5a5">${JSON.stringify(data.error || data)}</div>`;
-        return;
-      }
-      const videos = data.videos || [];
-      if (!videos.length) {
-        wrap.innerHTML = '<div style="font-size:12px;color:var(--muted)">No videos uploaded in Gcore yet. Use "+ Upload 4K Video in Gcore" above, then click Refresh!</div>';
-        return;
-      }
-      wrap.innerHTML = '';
-      videos.forEach(v => {
-        const ready = String(v.status || '').toLowerCase() === 'ready';
-        const url = v.hls_url || v.hls_cmaf_url || v.dash_url || '';
-        const item = document.createElement('div');
-        item.className = 'gcore-item ' + (ready ? 'ready' : '');
-        item.style.opacity = ready ? '1' : '0.62';
-        item.innerHTML = `<div class="title">${v.name || 'Video #' + v.id}</div><div class="meta" style="color:${ready ? '#6ee7b7' : '#fca5a5'}">${ready ? 'READY • Click to use .m3u8' : 'NOT UPLOADED (status: ' + v.status + ') — Upload in Gcore first'}</div>`;
-        item.onclick = () => {
-          const cleaned = cleanFilenameForSearch(v.name || '');
-          const cleanBase = stripTrailingYear(cleaned);
-          if (!ready) {
-            const msg = document.getElementById('publishMsg');
-            msg.className = 'msg err';
-            msg.textContent = `Gcore video "${v.name}" status is "${v.status}" (file not uploaded yet). Upload the video in Gcore Portal until status is "ready"!`;
-            return;
-          }
-          if (!url) return;
-          selectedGcoreName = v.name || cleaned;
-          selectedGcoreUrl = url;
-          const info = document.getElementById('gcoreSelectedInfo');
-          if (info) {
-            info.style.color = '#6ee7b7';
-            info.textContent = `Selected Gcore Video: ${selectedGcoreName}`;
-          }
-          setSourceType('r2_hls', document.querySelector('[data-src="r2_hls"]'));
-          document.getElementById('streamUrl').value = url;
+    async function saveLocalMediaConfig() {
+      const dir = document.getElementById('localMediaDir').value.trim();
+      const tunnelUrl = document.getElementById('localTunnelUrl').value.trim();
+      await fetch('/api/local-media/config', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({dir, tunnelUrl})
+      });
+      await loadLocalMediaFiles();
+    }
 
-          // Keep already-picked TMDB card if it matches this Gcore video; otherwise clear stale TMDB & search fresh.
-          const alreadyMatchesTmdb = selectedTmdbId && selectedTmdbTitle && titlesRoughlyMatch(selectedTmdbTitle, cleaned);
-          if (!alreadyMatchesTmdb) {
+    async function loadLocalMediaFiles() {
+      const list = document.getElementById('localMediaList');
+      const st = document.getElementById('tunnelStatusLine');
+      const badge = document.getElementById('badgeTunnel');
+      const res = await fetch('/api/local-media/list');
+      const data = await res.json();
+      if (data.dir && !document.getElementById('localMediaDir').value) {
+        document.getElementById('localMediaDir').value = data.dir;
+      }
+      if (data.tunnelRunning && data.tunnelUrl) {
+        document.getElementById('localTunnelUrl').value = data.tunnelUrl;
+        badge.textContent = 'Tunnel: LIVE';
+        badge.className = 'pill ok';
+        st.style.color = '#6ee7b7';
+        st.textContent = `Tunnel LIVE: ${data.tunnelUrl}`;
+      } else {
+        const curTunnel = document.getElementById('localTunnelUrl').value.trim();
+        if (curTunnel.includes('trycloudflare.com') || curTunnel.includes('lhr.life')) {
+          document.getElementById('localTunnelUrl').value = '';
+        }
+        badge.textContent = 'Tunnel: Stopped';
+        badge.className = 'pill warn';
+        st.style.color = 'var(--gold)';
+        st.textContent = 'Click "▶ Start Free Tunnel" first, or paste a Cloudflare R2 URL.';
+      }
+      const files = data.files || [];
+      if (!files.length) {
+        list.innerHTML = `<div style="font-size:12px;color:var(--muted)">No .mp4/.mkv files in "${data.dir}". Put your 1080p/4K movies there or update folder &amp; click Apply.</div>`;
+        return;
+      }
+      list.innerHTML = '';
+      files.forEach(f => {
+        const el = document.createElement('div');
+        el.className = 'media-tile';
+        const gb = (f.sizeMb / 1024).toFixed(2);
+        el.innerHTML = `<div class="title">${f.name}</div><div class="meta">${gb} GB • Tap to Select &amp; Auto-Fill TMDB</div>`;
+        el.onclick = async () => {
+          document.querySelectorAll('.media-tile').forEach(t => t.classList.remove('selected'));
+          el.classList.add('selected');
+          let base = (document.getElementById('localTunnelUrl').value || '').trim().replace(/\/+$/, '');
+          if (!base) {
+            await startFreeTunnel();
+            base = (document.getElementById('localTunnelUrl').value || '').trim().replace(/\/+$/, '');
+          }
+          if (!base) return;
+          const url = `${base}/media/${f.relPath.split('/').map(encodeURIComponent).join('/')}`;
+          document.getElementById('streamUrl').value = url;
+          const cleaned = cleanFilenameForSearch(f.name);
+          const cleanBase = stripTrailingYear(cleaned);
+          const alreadyMatches = selectedTmdbId && selectedTmdbTitle && titlesRoughlyMatch(selectedTmdbTitle, cleaned);
+          if (!alreadyMatches && (cleanBase || cleaned)) {
             selectedTmdbId = null;
             selectedTmdbTitle = '';
             selectedTagline = '';
             selectedGenres = [];
             selectedTrailerKey = '';
             explicitReleaseDate = false;
-            if (cleanBase || cleaned) {
-              document.getElementById('titleInput').value = cleanBase || cleaned;
-              document.getElementById('tmdbQuery').value = cleaned;
-              searchTmdb();
-            }
+            document.getElementById('overviewInput').value = '';
+            document.getElementById('posterInput').value = '';
+            document.getElementById('backdropInput').value = '';
+            document.getElementById('titleInput').value = cleanBase || cleaned;
+            document.getElementById('tmdbQuery').value = cleaned;
+            await searchTmdb(true);
           }
         };
-        wrap.appendChild(item);
+        list.appendChild(el);
       });
     }
 
@@ -694,27 +685,22 @@
     function resetPublishForm(keepMsg = false) {
       selectedTmdbId = null;
       selectedTmdbTitle = '';
-      selectedGcoreName = '';
-      selectedGcoreUrl = '';
       explicitReleaseDate = false;
       selectedRating = 8.2;
       selectedRuntime = isSeries ? 45 : 130;
       selectedTagline = '';
       selectedGenres = [];
       selectedTrailerKey = '';
+      document.querySelectorAll('.media-tile').forEach(t => t.classList.remove('selected'));
       document.getElementById('tmdbQuery').value = '';
       document.getElementById('tmdbResults').innerHTML = '';
       document.getElementById('castPreviewWrap').style.display = 'none';
       document.getElementById('castPreview').innerHTML = '';
-      const info = document.getElementById('gcoreSelectedInfo');
-      if (info) info.textContent = '';
       document.getElementById('titleInput').value = '';
       document.getElementById('overviewInput').value = '';
       document.getElementById('posterInput').value = '';
       document.getElementById('backdropInput').value = '';
       document.getElementById('streamUrl').value = '';
-      document.getElementById('hindiDubUrl').value = '';
-      document.getElementById('youtubeId').value = '';
       document.getElementById('releaseDateInput').value = todayIso();
       updateReleaseBadge();
       if (!keepMsg) {
@@ -728,6 +714,7 @@
       const email = document.getElementById('sbEmail').value.trim();
       const password = document.getElementById('sbPass').value.trim();
       const msg = document.getElementById('publishMsg');
+      if (email) localStorage.setItem('ca_sb_email', email);
       const res = await fetch('/api/supabase/signin', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({email, password})
@@ -763,37 +750,14 @@
 
       if (!title) {
         msg.className = 'msg err';
-        msg.textContent = 'Please search TMDB or enter a Title.';
+        msg.textContent = 'Tap a movie file in Step 1 or search TMDB in Step 2 first.';
         return;
       }
-
-      const enteredUrl = document.getElementById('streamUrl').value.trim();
-      const enteredYtId = document.getElementById('youtubeId').value.trim();
-      if (status === 'released' && currentSourceType !== 'youtube_official' && !enteredUrl) {
+      const streamUrl = document.getElementById('streamUrl').value.trim();
+      if (status === 'released' && !streamUrl) {
         msg.className = 'msg err';
-        msg.textContent = 'Please select a READY Gcore video or paste a .m3u8/.mp4 Stream URL before publishing (or pick a future Release Date for Coming Soon).';
+        msg.textContent = 'Please select a movie in Step 1 or paste a 1080p/4K Stream URL.';
         return;
-      }
-      if (status === 'released' && currentSourceType === 'youtube_official' && !enteredYtId) {
-        msg.className = 'msg err';
-        msg.textContent = 'Please enter the 11-character YouTube Video ID.';
-        return;
-      }
-
-      if (
-        selectedGcoreUrl &&
-        enteredUrl === selectedGcoreUrl &&
-        selectedGcoreName &&
-        !titlesRoughlyMatch(title, selectedGcoreName)
-      ) {
-        const proceed = confirm(
-          `Warning: Gcore video "${selectedGcoreName}" looks different from TMDB movie "${title}". Are you sure you want to publish this video for "${title}"?`
-        );
-        if (!proceed) {
-          msg.className = 'msg err';
-          msg.textContent = `Cancelled — select the matching Gcore video for "${title}" or click "+ Clear Form".`;
-          return;
-        }
       }
 
       isPublishing = true;
@@ -808,7 +772,7 @@
             if (!ok) return;
           }
         }
-
+        const sourceType = streamUrl.toLowerCase().includes('.m3u8') ? 'r2_hls' : 'r2_mp4';
         const payload = {
           tmdb_id: selectedTmdbId,
           is_series: isSeries || currentCategory === 'web_series',
@@ -826,10 +790,8 @@
           release_at: new Date(releaseDate + 'T00:00:00Z').toISOString(),
           explicit_release_date: explicitReleaseDate,
           status,
-          source_type: currentSourceType,
-          stream_url: document.getElementById('streamUrl').value.trim(),
-          hindi_dub_url: document.getElementById('hindiDubUrl').value.trim(),
-          youtube_video_id: document.getElementById('youtubeId').value.trim(),
+          source_type: sourceType,
+          stream_url: streamUrl,
           quality: document.getElementById('qualitySelect').value,
           is_downloadable: document.getElementById('downloadableSelect').value === 'true',
           primary_lang: primaryLang
@@ -842,14 +804,14 @@
         const data = await res.json();
         if (data.ok) {
           msg.className = 'msg ok';
-          msg.textContent = `Published "${title}" live to Supabase & CineAura app! Form cleared for next movie.`;
+          msg.textContent = `Published "${title}" live in 1080p/4K! Ready for next movie.`;
           resetPublishForm(true);
           loadPublishedTitles();
         } else {
           msg.className = 'msg err';
           const detail = typeof data.message === 'string' ? data.message : JSON.stringify(data.message || data);
           msg.textContent = data.needsRlsPolicy
-            ? `Supabase permission needed (${detail}). Make sure you signed in & ran the SQL below once:`
+            ? `Supabase permission needed (${detail}). Sign in & run the SQL below once:`
             : `Error: ${detail}`;
           if (data.needsRlsPolicy) {
             sqlBox.textContent = ADMIN_SQL;
@@ -890,222 +852,81 @@
       if (!rows.length) {
         box.innerHTML = allPublishedRows.length
           ? '<div style="font-size:12.5px;color:var(--muted)">No matching movies in filter.</div>'
-          : '<div style="font-size:12.5px;color:var(--muted)">No Supabase movies published yet. Note: make sure you ran supabase/schema.sql once!</div>';
+          : '<div style="font-size:12.5px;color:var(--muted)">Supabase is clean (0 movies). Upload your 1080p/4K movies using Steps 1-3!</div>';
         return;
       }
       box.innerHTML = '';
       rows.forEach(r => {
         const div = document.createElement('div');
         div.className = 'cat-row';
-        const srcs = r.video_sources || [];
-        const srcCount = srcs.length;
-        const usesGcore = srcs.some(s => (s.stream_url || '').includes('gvideo.io'));
+        const srcs = (r.video_sources || []).filter(s => (s.stream_url || '').trim().length > 0);
         const safeTitle = (r.title || 'this movie').replace(/'/g, "\\'");
         const safeId = String(r.id || '').replace(/'/g, "\\'");
+        const streamBadge = srcs.length
+          ? '<span style="color:#6ee7b7;font-weight:700">• 1080p/4K Ready</span>'
+          : '<span style="color:var(--muted)">• Metadata Only</span>';
         div.innerHTML = `
           <img src="${r.poster_url || ''}" alt="" />
           <div class="info">
             <h4>${r.title}</h4>
-            <p>${(r.category || '').toUpperCase()} • ${(r.status || '').toUpperCase()} • ${(r.release_at || '').slice(0, 10)} • ${srcCount} stream(s) ${usesGcore ? '<span style="color:var(--gold);font-weight:700">• Gcore (360p/720p)</span>' : (srcCount ? '<span style="color:#6ee7b7;font-weight:700">• Direct HD/4K</span>' : '')}</p>
+            <p>${(r.category || '').toUpperCase()} • ${(r.release_at || '').slice(0, 10)} ${streamBadge}</p>
           </div>
-          ${usesGcore ? `<button class="btn-primary" style="padding:6px 9px;font-size:11px" onclick="loadMovieForUpgrade('${safeId}')">Upgrade 1080p</button>` : ''}
           <button class="btn-danger" onclick="deleteTitle('${safeId}', '${safeTitle}')">Delete</button>
         `;
         box.appendChild(div);
       });
     }
 
-    function loadMovieForUpgrade(rowId) {
-      const r = allPublishedRows.find(x => String(x.id) === String(rowId));
-      if (!r) return;
-      selectedTmdbId = r.tmdb_id || null;
-      selectedTmdbTitle = r.title || '';
-      selectedGcoreName = '';
-      selectedGcoreUrl = '';
-      setMediaType(r.media_type === 'series');
-      setCategory(r.category || 'bollywood');
-      setSourceType('r2_mp4', document.querySelector('[data-src="r2_mp4"]'));
-      document.getElementById('titleInput').value = r.title || '';
-      document.getElementById('overviewInput').value = r.overview || '';
-      document.getElementById('posterInput').value = r.poster_url || '';
-      document.getElementById('backdropInput').value = r.backdrop_url || '';
-      const rd = (r.release_at || '').slice(0, 10);
-      if (rd.length === 10) {
-        document.getElementById('releaseDateInput').value = rd;
-        explicitReleaseDate = true;
-        updateReleaseBadge();
-      }
-      document.getElementById('streamUrl').value = '';
-      if (r.tmdb_id) loadTmdbDetails(r.tmdb_id);
-      const msg = document.getElementById('publishMsg');
-      msg.className = 'msg ok';
-      msg.textContent = `Loaded "${r.title}" for 1080p/4K upgrade! Select your R2 or PC 1080p MP4/MKV file above and click Publish.`;
-      window.scrollTo({top: 0, behavior: 'smooth'});
-    }
-
-    async function saveLocalMediaConfig() {
-      const dir = document.getElementById('localMediaDir').value.trim();
-      const tunnelUrl = document.getElementById('localTunnelUrl').value.trim();
-      if (tunnelUrl) localStorage.setItem('ca_tunnel_url', tunnelUrl);
-      await fetch('/api/local-media/config', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({dir, tunnelUrl})
-      });
-      await loadLocalMediaFiles();
-    }
-
-    async function startFreeTunnel() {
-      const btn = document.getElementById('startTunnelBtn');
-      const st = document.getElementById('tunnelStatusLine');
-      btn.disabled = true;
-      btn.textContent = 'Starting Tunnel...';
-      st.style.color = 'var(--gold)';
-      st.textContent = 'Connecting free Cloudflare Tunnel (approx 5-10 sec)...';
-      try {
-        const res = await fetch('/api/local-media/start-tunnel', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
-        const data = await res.json();
-        if (data.ok && data.tunnelUrl) {
-          document.getElementById('localTunnelUrl').value = data.tunnelUrl;
-          localStorage.setItem('ca_tunnel_url', data.tunnelUrl);
-          st.style.color = '#6ee7b7';
-          st.textContent = `Tunnel LIVE: ${data.tunnelUrl} — Ab movie card click kari ne Publish karo!`;
-          // If a /media/ URL was already selected from a dead tunnel, update its base host.
-          const curStream = document.getElementById('streamUrl').value.trim();
-          const m = curStream.match(/^https?:\/\/[^/]+(\/media\/.+)$/);
-          if (m) {
-            document.getElementById('streamUrl').value = data.tunnelUrl + m[1];
-          }
-          await loadLocalMediaFiles();
-        } else {
-          st.style.color = '#fca5a5';
-          st.textContent = `Tunnel error: ${data.error || 'Failed to start cloudflared'}`;
-        }
-      } catch (e) {
-        st.style.color = '#fca5a5';
-        st.textContent = `Tunnel failed: ${e}`;
-      } finally {
-        btn.disabled = false;
-        btn.textContent = '▶ Start Free Tunnel';
-      }
-    }
-
-    async function loadLocalMediaFiles() {
-      const list = document.getElementById('localMediaList');
-      const st = document.getElementById('tunnelStatusLine');
-      const res = await fetch('/api/local-media/list');
-      const data = await res.json();
-      if (data.dir && !document.getElementById('localMediaDir').value) {
-        document.getElementById('localMediaDir').value = data.dir;
-      }
-      if (data.tunnelRunning && data.tunnelUrl) {
-        document.getElementById('localTunnelUrl').value = data.tunnelUrl;
-        localStorage.setItem('ca_tunnel_url', data.tunnelUrl);
-        st.style.color = '#6ee7b7';
-        st.textContent = `Tunnel LIVE: ${data.tunnelUrl}`;
-      } else {
-        const curTunnel = document.getElementById('localTunnelUrl').value.trim();
-        if (curTunnel.includes('trycloudflare.com') || curTunnel.includes('lhr.life')) {
-          document.getElementById('localTunnelUrl').value = '';
-          localStorage.removeItem('ca_tunnel_url');
-        }
-        st.style.color = 'var(--gold)';
-        st.textContent = data.cloudflaredInstalled
-          ? 'Tunnel Stopped — Click "▶ Start Free Tunnel" above first!'
-          : 'Paste Cloudflare R2 URL above.';
-      }
-      const files = data.files || [];
-      if (!files.length) {
-        list.innerHTML = `<div style="font-size:11.5px;color:var(--muted)">No .mp4/.mkv files found in "${data.dir}". Put your 1080p movies there or change folder above &amp; click Apply.</div>`;
-        return;
-      }
-      list.innerHTML = '';
-      files.forEach(f => {
-        const el = document.createElement('div');
-        el.className = 'gcore-item ready';
-        const gb = (f.sizeMb / 1024).toFixed(2);
-        el.innerHTML = `<div class="title">${f.name}</div><div class="meta">${gb} GB • Click for Direct 1080p/4K</div>`;
-        el.onclick = async () => {
-          let base = (document.getElementById('localTunnelUrl').value || '').trim().replace(/\/+$/, '');
-          if (!base) {
-            await startFreeTunnel();
-            base = (document.getElementById('localTunnelUrl').value || window.location.origin).trim().replace(/\/+$/, '');
-          }
-          const url = `${base}/media/${f.relPath.split('/').map(encodeURIComponent).join('/')}`;
-          setSourceType('r2_mp4', document.querySelector('[data-src="r2_mp4"]'));
-          document.getElementById('streamUrl').value = url;
-          const cleaned = cleanFilenameForSearch(f.name);
-          const cleanBase = stripTrailingYear(cleaned);
-          const alreadyMatches = selectedTmdbId && selectedTmdbTitle && titlesRoughlyMatch(selectedTmdbTitle, cleaned);
-          if (!alreadyMatches && (cleanBase || cleaned)) {
-            selectedTmdbId = null;
-            selectedTmdbTitle = '';
-            selectedTagline = '';
-            selectedGenres = [];
-            selectedTrailerKey = '';
-            explicitReleaseDate = false;
-            document.getElementById('overviewInput').value = '';
-            document.getElementById('posterInput').value = '';
-            document.getElementById('backdropInput').value = '';
-            document.getElementById('titleInput').value = cleanBase || cleaned;
-            document.getElementById('tmdbQuery').value = cleaned;
-            await searchTmdb(true);
-          }
-        };
-        list.appendChild(el);
-      });
-    }
-
-    async function loadTopRequests() {
-      const box = document.getElementById('requestsList');
-      try {
-        const res = await fetch('/api/supabase/requests');
-        const data = await res.json();
-        const rows = data.requests || [];
-        if (!rows.length) {
-          box.innerHTML = '<div style="font-size:12px;color:var(--muted)">No fan 4K requests yet (run schema.sql upload_requests RPC to sync votes).</div>';
-          return;
-        }
-        box.innerHTML = '';
-        rows.forEach(r => {
-          const div = document.createElement('div');
-          div.className = 'cat-row';
-          const qVal = r.tmdb_id ? String(r.tmdb_id) : r.title;
-          div.innerHTML = `
-            <div class="info">
-              <h4>🔥 ${r.title}</h4>
-              <p>${(r.category || '').toUpperCase()} • ${r.request_count} Fan Request(s)</p>
-            </div>
-            <button class="btn-primary" style="padding:6px 10px;font-size:11.5px" onclick="quickSearch('${qVal.replace(/'/g, '')}')">Upload 4K</button>
-          `;
-          box.appendChild(div);
-        });
-      } catch (_) {}
-    }
-
-    function quickSearch(q) {
-      document.getElementById('tmdbQuery').value = q;
-      searchTmdb();
-      window.scrollTo({top: 0, behavior: 'smooth'});
-    }
-
     async function deleteTitle(id, title = '') {
       if (title && !confirm(`Delete "${title}" permanently from Supabase & CineAura?`)) {
         return;
       }
-      await fetch('/api/supabase/delete', {
+      const res = await fetch('/api/supabase/delete', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({id})
       });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        const msg = document.getElementById('publishMsg');
+        msg.className = 'msg err';
+        msg.textContent = data.message || 'Sign In first to delete movies from Supabase.';
+        return;
+      }
       loadPublishedTitles();
+    }
+
+    async function clearAllSupabaseMovies() {
+      if (!confirm('Remove ALL existing movies & old uploads from Supabase so you start 100% clean?')) {
+        return;
+      }
+      const msg = document.getElementById('publishMsg');
+      if (!isSignedIn) {
+        const email = document.getElementById('sbEmail').value.trim();
+        const password = document.getElementById('sbPass').value.trim();
+        if (email && password) {
+          const ok = await signInSupabase(true);
+          if (!ok) return;
+        }
+      }
+      const res = await fetch('/api/supabase/clear-all', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        msg.className = 'msg ok';
+        msg.textContent = 'Supabase cleaned! All old movies removed — ready for fresh 1080p/4K uploads.';
+        loadPublishedTitles();
+      } else {
+        msg.className = 'msg err';
+        msg.textContent = data.message || JSON.stringify(data.detail || data);
+      }
     }
 
     async function initDashboard() {
       const unlocked = await loadStatus();
       if (unlocked) {
-        loadGcoreVideos();
         loadLocalMediaFiles();
         loadPublishedTitles();
-        loadTopRequests();
       }
     }
 
