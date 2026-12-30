@@ -260,63 +260,16 @@ class CatalogService {
       combined.addAll(_curatedCatalog.where((m) => m.isComingSoon));
     }
 
-    if (AppConfig.hasGcore &&
-        GcoreStreamingService.instance.unreadyStreamUrls.isNotEmpty) {
-      final unready = GcoreStreamingService.instance.unreadyStreamUrls;
-      for (var i = 0; i < combined.length; i++) {
-        final m = combined[i];
-        if (m.hasFullMovieVideo && unready.contains(m.streamUrl)) {
-          combined[i] = MediaTitle(
-            id: m.id,
-            title: m.title,
-            tagline: m.tagline,
-            overview: m.overview,
-            category: m.category,
-            languageLabel: m.languageLabel,
-            releaseYear: m.releaseYear,
-            rating: m.rating,
-            runtimeMinutes: m.runtimeMinutes,
-            posterUrl: m.posterUrl,
-            backdropUrl: m.backdropUrl,
-            ambientColor: m.ambientColor,
-            genres: m.genres,
-            streamUrl: '',
-            sourceType: m.sourceType,
-            hasFullMovieVideo: false,
-            isSeries: m.isSeries,
-            isUpcoming: m.isUpcoming,
-            isJustReleased: m.isJustReleased,
-            isDownloadable: false,
-            fileSizeMb: m.fileSizeMb,
-            releaseCountdownLabel: m.releaseCountdownLabel,
-            releaseDate: m.releaseDate,
-            tmdbId: m.tmdbId,
-            requestCount: m.requestCount,
-            trailerYoutubeKey: m.trailerYoutubeKey,
-            youtubeFullVideoId: m.youtubeFullVideoId,
-            audioTracks: m.audioTracks,
-            cast: m.cast,
-            episodes: m.episodes,
-            chapters: m.chapters,
-          );
-        }
-      }
+    if (AppConfig.hasGcore) {
+      markDeadOrUnreadyStreamsAsPending(
+        combined,
+        GcoreStreamingService.instance,
+      );
     }
 
     if (AppConfig.hasTmdb) {
       await _hydrateMissingTmdbArtwork(combined);
-      // Remove any generic TMDB discovery card that now duplicates a hydrated
-      // Supabase or Gcore upload matching the same tmdbId.
-      final uploadedTmdbIds = combined
-          .where((m) => !m.id.startsWith('tmdb_') && m.tmdbId != null)
-          .map((m) => m.tmdbId!)
-          .toSet();
-      combined.removeWhere(
-        (m) =>
-            m.id.startsWith('tmdb_') &&
-            m.tmdbId != null &&
-            uploadedTmdbIds.contains(m.tmdbId),
-      );
+      deduplicateHydratedByTmdbId(combined);
     }
     if (AppConfig.hasSupabase) {
       await _attachUploadRequestCounts(combined);
@@ -955,6 +908,103 @@ class CatalogService {
     } catch (_) {
       return const [];
     }
+  }
+
+  /// Downgrades any deleted/404 or unready Gcore stream URL to `4K SOON`
+  /// pending state so broken player errors are never shown to users.
+  static void markDeadOrUnreadyStreamsAsPending(
+    List<MediaTitle> items,
+    GcoreStreamingService gcore,
+  ) {
+    for (var i = 0; i < items.length; i++) {
+      final m = items[i];
+      if (!m.hasFullMovieVideo && m.streamUrl.isEmpty) continue;
+      final deadPrimary =
+          m.streamUrl.isNotEmpty && gcore.isDeadOrUnreadyStream(m.streamUrl);
+      final cleanedTracks = m.audioTracks
+          .where(
+            (t) =>
+                t.isYoutube ||
+                t.streamUrl.isEmpty ||
+                !gcore.isDeadOrUnreadyStream(t.streamUrl),
+          )
+          .toList();
+      if (!deadPrimary && cleanedTracks.length == m.audioTracks.length) {
+        continue;
+      }
+      final nextPrimary = deadPrimary
+          ? (cleanedTracks
+                    .where((t) => t.streamUrl.isNotEmpty)
+                    .map((t) => t.streamUrl)
+                    .firstOrNull ??
+                '')
+          : m.streamUrl;
+      final stillHasVideo =
+          nextPrimary.isNotEmpty || m.hasOfficialYoutubeFull;
+      items[i] = MediaTitle(
+        id: m.id,
+        title: m.title,
+        tagline: m.tagline,
+        overview: m.overview,
+        category: m.category,
+        languageLabel: m.languageLabel,
+        releaseYear: m.releaseYear,
+        rating: m.rating,
+        runtimeMinutes: m.runtimeMinutes,
+        posterUrl: m.posterUrl,
+        backdropUrl: m.backdropUrl,
+        ambientColor: m.ambientColor,
+        genres: m.genres,
+        streamUrl: nextPrimary,
+        sourceType: m.sourceType,
+        hasFullMovieVideo: stillHasVideo,
+        isSeries: m.isSeries,
+        isUpcoming: m.isUpcoming,
+        isJustReleased: m.isJustReleased,
+        isDownloadable: stillHasVideo ? m.isDownloadable : false,
+        fileSizeMb: m.fileSizeMb,
+        releaseCountdownLabel: m.releaseCountdownLabel,
+        releaseDate: m.releaseDate,
+        tmdbId: m.tmdbId,
+        requestCount: m.requestCount,
+        trailerYoutubeKey: m.trailerYoutubeKey,
+        youtubeFullVideoId: m.youtubeFullVideoId,
+        audioTracks: cleanedTracks,
+        cast: m.cast,
+        episodes: m.episodes,
+        chapters: m.chapters,
+      );
+    }
+  }
+
+  /// Removes duplicate TMDB discovery cards AND collapses duplicate uploaded
+  /// rows that resolved to the same `tmdbId`, preferring live full-video rows.
+  static void deduplicateHydratedByTmdbId(List<MediaTitle> items) {
+    final bestUploadByTmdb = <int, int>{};
+    for (var i = 0; i < items.length; i++) {
+      final m = items[i];
+      if (m.id.startsWith('tmdb_') || m.tmdbId == null) continue;
+      final tid = m.tmdbId!;
+      final prevIdx = bestUploadByTmdb[tid];
+      if (prevIdx == null) {
+        bestUploadByTmdb[tid] = i;
+      } else {
+        final prev = items[prevIdx];
+        if (!prev.hasFullMovieVideo && m.hasFullMovieVideo) {
+          bestUploadByTmdb[tid] = i;
+        }
+      }
+    }
+
+    var idx = -1;
+    items.removeWhere((m) {
+      idx++;
+      if (m.tmdbId == null) return false;
+      final winner = bestUploadByTmdb[m.tmdbId!];
+      if (winner == null) return false;
+      if (m.id.startsWith('tmdb_')) return true;
+      return idx != winner;
+    });
   }
 
   /// Merges uploaded Supabase/Gcore lists ahead of discovery feeds while

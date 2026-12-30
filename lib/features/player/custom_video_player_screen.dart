@@ -3,11 +3,13 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
+import '../../core/services/catalog_service.dart';
 import '../../core/services/device_controls_service.dart';
 import '../../core/services/download_vault_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
+import 'youtube_trailer_player_screen.dart';
 
 enum VideoFitMode {
   fit('Fit', 'Original Ratio'),
@@ -435,8 +437,10 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.center,
                             children: [
                               OutlinedButton(
                                 onPressed: () => Navigator.of(context).pop(),
@@ -448,7 +452,32 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                 ),
                                 child: const Text('Go Back'),
                               ),
-                              const SizedBox(width: 10),
+                              ElevatedButton.icon(
+                                onPressed: () async {
+                                  final trailerKey = await CatalogService.instance
+                                      .fetchTmdbTrailerKey(widget.title);
+                                  if (!context.mounted) return;
+                                  final query =
+                                      '${widget.title.title} ${widget.title.releaseYear} ${widget.title.category.label} official trailer';
+                                  await Navigator.of(context).pushReplacement(
+                                    MaterialPageRoute(
+                                      builder: (_) => YoutubeTrailerPlayerScreen(
+                                        title: widget.title,
+                                        videoId: trailerKey,
+                                        fallbackSearchQuery: query,
+                                        isFullMovie: false,
+                                        audioLabel: _currentAudio.label,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: CineAuraTheme.primaryViolet,
+                                  foregroundColor: Colors.white,
+                                ),
+                                icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                                label: const Text('Watch Trailer'),
+                              ),
                               ElevatedButton(
                                 onPressed: () {
                                   setState(() {

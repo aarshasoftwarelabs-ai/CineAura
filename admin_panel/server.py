@@ -226,6 +226,31 @@ def autofill_tmdb_metadata(body, env):
     return body
 
 
+def verify_stream_url_live(url):
+    """Checks that an HTTP(S) .m3u8/.mp4 stream URL returns < 400 before publishing."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        return True, None
+    for method, extra_headers in (("HEAD", {}), ("GET", {"Range": "bytes=0-128"})):
+        req = urllib.request.Request(
+            url,
+            method=method,
+            headers={"User-Agent": "CineAura-Admin/1.0", **extra_headers},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                if resp.status < 400:
+                    return True, None
+                return False, f"HTTP {resp.status}"
+        except urllib.error.HTTPError as e:
+            if e.code == 405 and method == "HEAD":
+                continue
+            return False, f"HTTP {e.code}"
+        except Exception as e:
+            return False, str(e)
+    return False, "Unreachable"
+
+
 def http_json(url, method="GET", headers=None, payload=None):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req_headers = {"Accept": "application/json", **(headers or {})}
@@ -555,14 +580,24 @@ class AdminHandler(BaseHTTPRequestHandler):
             tmdb_id = body.get("tmdb_id")
             clean_title = (body.get("title") or "").strip()
 
-            # Block uploading a stream URL that already belongs to another movie
-            # so a previous selection can never silently overwrite the wrong film.
+            # Block dead/deleted 404 stream URLs and duplicate stream URLs already belonging to another movie.
             for chk_url in (
                 (body.get("stream_url") or "").strip(),
                 (body.get("hindi_dub_url") or "").strip(),
             ):
                 if not chk_url:
                     continue
+                is_live, stream_err = verify_stream_url_live(chk_url)
+                if not is_live:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "needsRlsPolicy": False,
+                            "message": f"Stream URL check failed ({stream_err}). Video is deleted or not ready in Gcore/R2 yet — pick a READY video!",
+                        },
+                    )
+                    return
                 st_chk, existing_srcs = http_json(
                     f"{sb_url}/rest/v1/video_sources?select=title_id,stream_url,titles(id,title,tmdb_id)&stream_url=eq.{urllib.parse.quote(chk_url, safe='')}",
                     headers={"apikey": sb_key, "Authorization": headers["Authorization"]},

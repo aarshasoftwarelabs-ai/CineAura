@@ -65,7 +65,26 @@ class GcoreStreamingService {
   );
 
   String? lastError;
+  bool loadedSuccessfully = false;
+  Set<String> readyStreamUrls = {};
   Set<String> unreadyStreamUrls = {};
+
+  /// Returns true when a stream URL is known to be encoding/unready OR is a
+  /// `gvideo.io` / Gcore URL that is no longer present in the live ready library.
+  bool isDeadOrUnreadyStream(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return false;
+    if (unreadyStreamUrls.contains(trimmed)) return true;
+    if (loadedSuccessfully) {
+      final lower = trimmed.toLowerCase();
+      final isGcoreHosted =
+          lower.contains('gvideo.io') || lower.contains('gcore.');
+      if (isGcoreHosted && !readyStreamUrls.contains(trimmed)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   Options _authOptions() => Options(
         headers: {
@@ -77,30 +96,36 @@ class GcoreStreamingService {
   /// Fetches uploaded/imported videos from the connected Gcore Streaming account.
   Future<List<GcoreVideoItem>> fetchVideos() async {
     lastError = null;
+    loadedSuccessfully = false;
     if (!AppConfig.hasGcore) {
       lastError = 'Add GCORE_API_KEY in assets/env.json first.';
       return const [];
     }
     try {
-      final resp = await _dio.get<dynamic>(
-        '${AppConfig.gcoreStreamingBaseUrl}/videos',
-        options: _authOptions(),
-      );
-      final data = resp.data;
-      final List<dynamic> rawList;
-      if (data is List<dynamic>) {
-        rawList = data;
-      } else if (data is Map<String, dynamic> &&
-          data['results'] is List<dynamic>) {
-        rawList = data['results'] as List<dynamic>;
-      } else {
-        rawList = const [];
+      final parsed = <GcoreVideoItem>[];
+      for (var page = 1; page <= 20; page++) {
+        final resp = await _dio.get<dynamic>(
+          '${AppConfig.gcoreStreamingBaseUrl}/videos',
+          queryParameters: {'per_page': 100, 'page': page},
+          options: _authOptions(),
+        );
+        final data = resp.data;
+        final List<dynamic> rawList;
+        if (data is List<dynamic>) {
+          rawList = data;
+        } else if (data is Map<String, dynamic> &&
+            data['results'] is List<dynamic>) {
+          rawList = data['results'] as List<dynamic>;
+        } else {
+          rawList = const [];
+        }
+        final batch = rawList
+            .whereType<Map<String, dynamic>>()
+            .map(GcoreVideoItem.fromJson)
+            .toList();
+        parsed.addAll(batch);
+        if (batch.length < 100) break;
       }
-
-      final parsed = rawList
-          .whereType<Map<String, dynamic>>()
-          .map(GcoreVideoItem.fromJson)
-          .toList();
 
       unreadyStreamUrls = parsed
           .where((v) => !v.isReady && v.bestStreamUrl.isNotEmpty)
@@ -109,14 +134,21 @@ class GcoreStreamingService {
 
       // Hydrate ready items missing hls_url using individual lookup if needed.
       final hydrated = <GcoreVideoItem>[];
+      final readySet = <String>{};
       for (final item in parsed) {
+        GcoreVideoItem resolved = item;
         if (item.isReady && item.bestStreamUrl.isEmpty && item.id > 0) {
-          final detailed = await fetchVideoDetails(item.id);
-          hydrated.add(detailed ?? item);
-        } else {
-          hydrated.add(item);
+          resolved = await fetchVideoDetails(item.id) ?? item;
         }
+        if (resolved.isReady) {
+          if (resolved.hlsUrl.isNotEmpty) readySet.add(resolved.hlsUrl);
+          if (resolved.hlsCmafUrl.isNotEmpty) readySet.add(resolved.hlsCmafUrl);
+          if (resolved.dashUrl.isNotEmpty) readySet.add(resolved.dashUrl);
+        }
+        hydrated.add(resolved);
       }
+      readyStreamUrls = readySet;
+      loadedSuccessfully = true;
       return hydrated;
     } on DioException catch (e) {
       final status = e.response?.statusCode;

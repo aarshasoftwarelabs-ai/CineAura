@@ -526,4 +526,82 @@ void main() {
       expect(calls, contains('resetBrightness'));
     },
   );
+
+  test('markDeadOrUnreadyStreamsAsPending downgrades deleted Gcore 404 streams cleanly', () {
+    final gcore = GcoreStreamingService.instance;
+    gcore.loadedSuccessfully = true;
+    gcore.readyStreamUrls = {
+      'https://1129026.gvideo.io/videos/1129026_live/master.m3u8',
+    };
+    gcore.unreadyStreamUrls = {};
+
+    final deadMelcow = MediaTitle(
+      id: 'sb_dead_melcow',
+      title: 'MELCOW PONDICHERRY',
+      tagline: '',
+      overview: '',
+      category: MediaCategory.hollywood,
+      languageLabel: 'Hindi Dubbed • English',
+      releaseYear: 2026,
+      rating: 8.0,
+      runtimeMinutes: 120,
+      posterUrl: '',
+      backdropUrl: '',
+      ambientColor: const Color(0xFF8B5CF6),
+      genres: const ['Comedy'],
+      streamUrl: 'https://1129026.gvideo.io/videos/1129026_qm3EG0wwRl1nvg2x/master.m3u8',
+      hasFullMovieVideo: true,
+      tmdbId: 1434462,
+    );
+    final liveMovie = MediaTitle(
+      id: 'sb_live_1',
+      title: 'LIVE MOVIE',
+      tagline: '',
+      overview: '',
+      category: MediaCategory.hollywood,
+      languageLabel: 'English',
+      releaseYear: 2026,
+      rating: 8.5,
+      runtimeMinutes: 130,
+      posterUrl: '',
+      backdropUrl: '',
+      ambientColor: const Color(0xFF8B5CF6),
+      genres: const ['Action'],
+      streamUrl: 'https://1129026.gvideo.io/videos/1129026_live/master.m3u8',
+      hasFullMovieVideo: true,
+      tmdbId: 99901,
+    );
+
+    final list = [deadMelcow, liveMovie];
+    CatalogService.markDeadOrUnreadyStreamsAsPending(list, gcore);
+    expect(list[0].hasFullMovieVideo, isFalse);
+    expect(list[0].isFullVideoPending, isTrue);
+    expect(list[0].streamUrl, isEmpty);
+    expect(list[1].hasFullMovieVideo, isTrue);
+    expect(list[1].isFullVideoReady, isTrue);
+
+    final dupList = [
+      list[0],
+      MediaTitle(
+        id: 'sb_dup_melcow',
+        title: 'MELCOW PONDICHERRY',
+        tagline: '',
+        overview: '',
+        category: MediaCategory.hollywood,
+        languageLabel: 'Hindi Dubbed • English',
+        releaseYear: 2026,
+        rating: 8.0,
+        runtimeMinutes: 120,
+        posterUrl: '',
+        backdropUrl: '',
+        ambientColor: const Color(0xFF8B5CF6),
+        genres: const ['Comedy'],
+        streamUrl: '',
+        hasFullMovieVideo: false,
+        tmdbId: 1434462,
+      ),
+    ];
+    CatalogService.deduplicateHydratedByTmdbId(dupList);
+    expect(dupList.length, equals(1));
+  });
 }
