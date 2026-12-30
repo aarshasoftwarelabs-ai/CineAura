@@ -5,10 +5,10 @@ import '../core/theme/cineaura_theme.dart';
 import '../models/media_title.dart';
 import 'poster_image.dart';
 
-/// Combines three lightweight 60fps playing-card deal mechanics for Home rails:
-/// 1. Staggered Deck-to-Rail Deal when entering viewport or switching category/filter.
-/// 2. Horizontal Swipe Fan-In perspective tilt as cards enter from the right edge.
-/// 3. Interactive "Deal" shuffle chip on the section header to re-shuffle & re-deal.
+/// 60fps-optimized playing-card deal mechanics for Home rails:
+/// 1. Staggered Deck-to-Rail Deal (first 6 cards) using cached RepaintBoundary + 2D transforms.
+/// 2. Zero-saveLayer horizontal Swipe Fan-In along the edges without per-pixel perspective or Opacity.
+/// 3. Interactive "Deal" shuffle chip on the header to re-shuffle & re-deal.
 class CardDealPosterRail extends StatefulWidget {
   const CardDealPosterRail({
     super.key,
@@ -59,7 +59,7 @@ class _CardDealPosterRailState extends State<CardDealPosterRail>
     _displayItems = List<MediaTitle>.of(widget.items);
     _dealCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 780),
+      duration: const Duration(milliseconds: 520),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _checkVisibilityAndDeal();
@@ -148,7 +148,6 @@ class _CardDealPosterRailState extends State<CardDealPosterRail>
       DateTime.now().microsecondsSinceEpoch ^ (_shuffleSeed++ * 997),
     );
     final shuffled = List<MediaTitle>.of(widget.items)..shuffle(rng);
-    // Guarantee the visible front card changes when shuffling a small rail.
     if (shuffled.first.id == _displayItems.first.id && shuffled.length > 1) {
       final moved = shuffled.removeAt(0);
       shuffled.add(moved);
@@ -169,97 +168,101 @@ class _CardDealPosterRailState extends State<CardDealPosterRail>
     if (_displayItems.isEmpty) return const SizedBox.shrink();
     final viewportW = MediaQuery.sizeOf(context).width;
 
-    return Column(
-      key: _sectionKey,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildHeader(),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 196,
-          child: ListView.separated(
-            controller: _railCtrl,
-            padding: const EdgeInsets.symmetric(horizontal: _horizontalPad),
-            scrollDirection: Axis.horizontal,
-            itemCount: _displayItems.length,
-            separatorBuilder: (_, _) => const SizedBox(width: _cardGap),
-            itemBuilder: (context, index) {
-              final title = _displayItems[index];
-              final cardWidget = _PosterCardTile(
-                title: title,
-                index: index,
-                showRank: widget.showRank,
-                onTap: () => widget.onTapTitle(title),
-                onLongPress: () => widget.onLongPressTitle(title),
-              );
+    return RepaintBoundary(
+      child: Column(
+        key: _sectionKey,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildHeader(),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 196,
+            child: ListView.separated(
+              controller: _railCtrl,
+              padding: const EdgeInsets.symmetric(horizontal: _horizontalPad),
+              scrollDirection: Axis.horizontal,
+              itemCount: _displayItems.length,
+              separatorBuilder: (_, _) => const SizedBox(width: _cardGap),
+              itemBuilder: (context, index) {
+                final title = _displayItems[index];
+                final cachedCard = RepaintBoundary(
+                  child: _PosterCardTile(
+                    title: title,
+                    index: index,
+                    showRank: widget.showRank,
+                    onTap: () => widget.onTapTitle(title),
+                    onLongPress: () => widget.onLongPressTitle(title),
+                  ),
+                );
 
-              return AnimatedBuilder(
-                animation: Listenable.merge([_dealCtrl, _railCtrl]),
-                child: cardWidget,
-                builder: (context, child) {
-                  // 1. Staggered Deck-to-Rail Deal (first 6 cards only for 60fps).
-                  double dealProgress = 1.0;
-                  if (_hasDealt &&
-                      _dealCtrl.status != AnimationStatus.completed &&
-                      index < _maxStaggerCards) {
-                    final start = (index * 0.085).clamp(0.0, 0.44);
-                    final end = (start + 0.54).clamp(0.56, 1.0);
-                    final raw =
-                        ((_dealCtrl.value - start) / (end - start)).clamp(0.0, 1.0);
-                    dealProgress = Curves.easeOutBack.transform(raw);
-                  } else if (!_hasDealt && index < _maxStaggerCards) {
-                    // Subtle resting deck hint before rail enters viewport.
-                    dealProgress = 0.0;
-                  }
-                  final dealRem = (1.0 - dealProgress);
-                  final dealOpacity = _hasDealt
-                      ? dealProgress.clamp(0.0, 1.0)
-                      : 0.92;
+                return AnimatedBuilder(
+                  animation: Listenable.merge([_dealCtrl, _railCtrl]),
+                  child: cachedCard,
+                  builder: (context, child) {
+                    // 1. Staggered Deck-to-Rail Deal (first 6 cards only).
+                    double dealProgress = 1.0;
+                    if (_hasDealt &&
+                        _dealCtrl.isAnimating &&
+                        index < _maxStaggerCards) {
+                      final start = (index * 0.08).clamp(0.0, 0.40);
+                      final end = (start + 0.56).clamp(0.58, 1.0);
+                      final raw = ((_dealCtrl.value - start) / (end - start))
+                          .clamp(0.0, 1.0);
+                      dealProgress = Curves.easeOutCubic.transform(raw);
+                    } else if (!_hasDealt && index < _maxStaggerCards) {
+                      dealProgress = 0.08;
+                    }
+                    final dealRem = (1.0 - dealProgress);
 
-                  // 2. Horizontal Swipe Fan-In perspective tilt near viewport edges.
-                  final scrollOffset =
-                      _railCtrl.hasClients ? _railCtrl.offset : 0.0;
-                  final cardCenter =
-                      _horizontalPad + index * _stride + (_cardWidth * 0.5) - scrollOffset;
-                  final enterZone = (viewportW - 88.0).clamp(180.0, viewportW);
-                  final enterRatio = cardCenter > enterZone
-                      ? ((cardCenter - enterZone) / 135.0).clamp(0.0, 1.0)
-                      : 0.0;
-                  final exitRatio = cardCenter < 42.0
-                      ? ((42.0 - cardCenter) / 110.0).clamp(0.0, 1.0)
-                      : 0.0;
+                    // 2. Edge-only Horizontal Swipe Fan-In (fast 2D affine matrix).
+                    final scrollOffset =
+                        _railCtrl.hasClients ? _railCtrl.offset : 0.0;
+                    final cardCenter = _horizontalPad +
+                        index * _stride +
+                        (_cardWidth * 0.5) -
+                        scrollOffset;
+                    final enterZone = (viewportW - 76.0).clamp(180.0, viewportW);
+                    final enterRatio = cardCenter > enterZone
+                        ? ((cardCenter - enterZone) / 115.0).clamp(0.0, 1.0)
+                        : 0.0;
+                    final exitRatio = cardCenter < 34.0
+                        ? ((34.0 - cardCenter) / 96.0).clamp(0.0, 1.0)
+                        : 0.0;
 
-                  final tx = -index * 24.0 * dealRem;
-                  final ty = (-14.0 * dealRem) + (enterRatio * 12.0);
-                  final rz = (-0.11 + (index % 3) * 0.02) * dealRem +
-                      (enterRatio * 0.13) -
-                      (exitRatio * 0.08);
-                  final ry = (0.22 * dealRem) - (enterRatio * 0.22);
-                  final sc =
-                      (1.0 - 0.16 * dealRem.clamp(0.0, 1.0) - enterRatio * 0.07 - exitRatio * 0.05)
-                          .clamp(0.75, 1.04);
+                    if (dealRem <= 0.001 &&
+                        enterRatio <= 0.001 &&
+                        exitRatio <= 0.001) {
+                      return child!;
+                    }
 
-                  final matrix = Matrix4.identity()
-                    ..setEntry(3, 2, 0.0011)
-                    ..translateByDouble(tx, ty, 0.0, 1.0)
-                    ..rotateY(ry)
-                    ..rotateZ(rz)
-                    ..scaleByDouble(sc, sc, 1.0, 1.0);
+                    final tx = -index * 18.0 * dealRem;
+                    final ty = (-10.0 * dealRem) + (enterRatio * 9.0);
+                    final rz = (-0.08 + (index % 3) * 0.015) * dealRem +
+                        (enterRatio * 0.09) -
+                        (exitRatio * 0.06);
+                    final sc = (1.0 -
+                            0.12 * dealRem.clamp(0.0, 1.0) -
+                            enterRatio * 0.05 -
+                            exitRatio * 0.04)
+                        .clamp(0.82, 1.0);
 
-                  return Opacity(
-                    opacity: dealOpacity.clamp(0.0, 1.0),
-                    child: Transform(
+                    final matrix = Matrix4.identity()
+                      ..translateByDouble(tx, ty, 0.0, 1.0)
+                      ..rotateZ(rz)
+                      ..scaleByDouble(sc, sc, 1.0, 1.0);
+
+                    return Transform(
                       alignment: Alignment.center,
                       transform: matrix,
                       child: child,
-                    ),
-                  );
-                },
-              );
-            },
+                    );
+                  },
+                );
+              },
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

@@ -55,10 +55,11 @@ class _FrostedGlassNavBarState extends State<FrostedGlassNavBar> {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(36),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+      child: RepaintBoundary(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(36),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
           child: Container(
             height: 68,
             decoration: BoxDecoration(
@@ -184,6 +185,7 @@ class _FrostedGlassNavBarState extends State<FrostedGlassNavBar> {
           ),
         ),
       ),
+    ),
     );
   }
 }

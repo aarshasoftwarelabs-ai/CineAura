@@ -8,6 +8,7 @@ import 'package:movie_app/core/services/gcore_streaming_service.dart';
 import 'package:movie_app/core/services/preferences_service.dart';
 import 'package:movie_app/core/services/vault_crypto_service.dart';
 import 'package:movie_app/features/detail/detail_screen.dart';
+import 'package:movie_app/features/explore/explore_screen.dart';
 import 'package:movie_app/features/player/custom_video_player_screen.dart';
 import 'package:movie_app/models/media_title.dart';
 import 'package:movie_app/widgets/card_deal_poster_rail.dart';
@@ -981,6 +982,67 @@ void main() {
       await tester.tap(find.text('Movie 1'));
       await tester.pump();
       expect(tapped?.id, equals('deal_1'));
+    },
+  );
+
+  testWidgets(
+    'ExploreScreen 3D desk calendar flips smoothly without ParentData errors',
+    (WidgetTester tester) async {
+      final upcoming = [
+        MediaTitle(
+          id: 'up_1',
+          title: 'Upcoming One',
+          tagline: '',
+          overview: 'First upcoming release',
+          category: MediaCategory.bollywood,
+          languageLabel: 'Hindi',
+          releaseYear: 2027,
+          releaseDate: DateTime.now().add(const Duration(days: 5)),
+          runtimeMinutes: 120,
+          posterUrl: '',
+          backdropUrl: '',
+          genres: const ['Action'],
+          rating: 0.0,
+          ambientColor: const Color(0xFF7C3AED),
+          streamUrl: '',
+        ),
+        MediaTitle(
+          id: 'up_2',
+          title: 'Upcoming Two',
+          tagline: '',
+          overview: 'Second upcoming release',
+          category: MediaCategory.gujarati,
+          languageLabel: 'Gujarati',
+          releaseYear: 2027,
+          releaseDate: DateTime.now().add(const Duration(days: 15)),
+          runtimeMinutes: 118,
+          posterUrl: '',
+          backdropUrl: '',
+          genres: const ['Drama'],
+          rating: 0.0,
+          ambientColor: const Color(0xFFF59E0B),
+          streamUrl: '',
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ExploreScreen(
+              catalog: upcoming,
+              onOpenDetail: (_) {},
+              onPlayTitle: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Upcoming One'), findsOneWidget);
+      await tester.tap(find.text('Upcoming Two'));
+      await tester.pump(const Duration(milliseconds: 180));
+      await tester.pumpAndSettle();
+      expect(find.text('Upcoming Two'), findsOneWidget);
     },
   );
 }

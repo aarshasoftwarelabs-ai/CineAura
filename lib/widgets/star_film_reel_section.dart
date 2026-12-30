@@ -26,19 +26,24 @@ class StarFilmReelSection extends StatefulWidget {
 }
 
 class _StarFilmReelSectionState extends State<StarFilmReelSection>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late List<StarProfile> _stars;
   StarProfile? _selectedStar;
   List<MediaTitle> _starMovies = const [];
   bool _loadingMovies = false;
-  late final AnimationController _comboCtrl;
+  late final AnimationController _curtainCtrl;
+  late final AnimationController _dealCtrl;
 
   @override
   void initState() {
     super.initState();
-    _comboCtrl = AnimationController(
+    _curtainCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: 360),
+    );
+    _dealCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 480),
     );
     _stars = CatalogService.instance.getSeededStars(widget.selectedCategory);
     _hydrateStars();
@@ -61,7 +66,8 @@ class _StarFilmReelSectionState extends State<StarFilmReelSection>
 
   @override
   void dispose() {
-    _comboCtrl.dispose();
+    _curtainCtrl.dispose();
+    _dealCtrl.dispose();
     super.dispose();
   }
 
@@ -85,7 +91,7 @@ class _StarFilmReelSectionState extends State<StarFilmReelSection>
   Future<void> _onTapStar(StarProfile star) async {
     HapticFeedback.selectionClick();
     if (_selectedStar?.id == star.id) {
-      await _comboCtrl.reverse();
+      await _curtainCtrl.reverse();
       if (!mounted) return;
       setState(() {
         _selectedStar = null;
@@ -99,7 +105,7 @@ class _StarFilmReelSectionState extends State<StarFilmReelSection>
       _loadingMovies = true;
       _starMovies = const [];
     });
-    _comboCtrl.forward(from: 0);
+    _curtainCtrl.forward(from: 0);
 
     final movies = await CatalogService.instance.fetchActorFilmography(
       star,
@@ -110,7 +116,7 @@ class _StarFilmReelSectionState extends State<StarFilmReelSection>
       _starMovies = movies;
       _loadingMovies = false;
     });
-    _comboCtrl.forward(from: 0);
+    _dealCtrl.forward(from: 0);
   }
 
   String _sectionHeading() {
@@ -328,204 +334,194 @@ class _StarFilmReelSectionState extends State<StarFilmReelSection>
 
         // Projector Light Beam + Curtain Roll + Card-Deal Game Drawer
         if (_selectedStar != null)
-          AnimatedBuilder(
-            animation: _comboCtrl,
-            builder: (context, _) {
-              final star = _selectedStar!;
-              final curtainProgress = CurvedAnimation(
-                parent: _comboCtrl,
-                curve: const Interval(0.0, 0.52, curve: Curves.easeOutCubic),
-              ).value;
-              final beamOpacity = CurvedAnimation(
-                parent: _comboCtrl,
-                curve: const Interval(0.0, 0.65, curve: Curves.easeOut),
-              ).value;
+          _buildCurtainDrawer(_selectedStar!),
+      ],
+    );
+  }
 
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-                child: SizeTransition(
-                  sizeFactor: AlwaysStoppedAnimation(
-                    curtainProgress.clamp(0.05, 1.0),
-                  ),
-                  alignment: Alignment.topCenter,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: CineAuraTheme.smokedCharcoal,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: star.accentColor.withValues(alpha: 0.48),
-                      ),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Stack(
-                      children: [
-                        // Projector Light Cone Beam radiating downward
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          height: 110,
-                          child: IgnorePointer(
-                            child: Opacity(
-                              opacity: beamOpacity * 0.24,
-                              child: CustomPaint(
-                                painter: _ProjectorBeamPainter(
-                                  color: star.accentColor,
-                                  progress: beamOpacity,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: SizedBox(
-                                      width: 40,
-                                      height: 40,
-                                      child: star.profileUrl.isNotEmpty
-                                          ? PosterImage(
-                                              url: star.profileUrl,
-                                              alignment: Alignment.topCenter,
-                                              memCacheWidth: 185,
-                                            )
-                                          : _StarMonogram(star: star),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          '${star.name} • Movies & Series',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w800,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                        Text(
-                                          _loadingMovies
-                                              ? 'Dealing filmography cards...'
-                                              : '${_starMovies.length} titles found',
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: Color(0xFF9CA3AF),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    icon: const Icon(
-                                      Icons.close_rounded,
-                                      color: Colors.white70,
-                                      size: 20,
-                                    ),
-                                    onPressed: () => _onTapStar(star),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              if (_loadingMovies)
-                                const SizedBox(
-                                  height: 170,
-                                  child: Center(
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.2,
-                                      color: CineAuraTheme.goldHighlight,
-                                    ),
-                                  ),
-                                )
-                              else if (_starMovies.isEmpty)
-                                SizedBox(
-                                  height: 90,
-                                  child: Center(
-                                    child: Text(
-                                      'Pull down to refresh live TMDB catalog for ${star.name}.',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: Color(0xFF9CA3AF),
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              else
-                                SizedBox(
-                                  height: 194,
-                                  child: ListView.separated(
-                                    scrollDirection: Axis.horizontal,
-                                    itemCount: _starMovies.length,
-                                    separatorBuilder: (_, _) =>
-                                        const SizedBox(width: 11),
-                                    itemBuilder: (context, idx) {
-                                      final movie = _starMovies[idx];
-                                      final start = (0.10 + idx * 0.06).clamp(
-                                        0.0,
-                                        0.62,
-                                      );
-                                      final end = (start + 0.38).clamp(
-                                        0.2,
-                                        1.0,
-                                      );
-                                      final dealT = CurvedAnimation(
-                                        parent: _comboCtrl,
-                                        curve: Interval(
-                                          start,
-                                          end,
-                                          curve: Curves.easeOutBack,
-                                        ),
-                                      ).value;
-                                      final inv = 1.0 - dealT;
-                                      final startDx =
-                                          (idx % 3 - 1) * -42.0 * inv;
-                                      final startDy = -26.0 * inv;
-                                      final startRot =
-                                          (idx.isEven ? -0.20 : 0.16) * inv;
-                                      final cardScale = 0.72 + 0.28 * dealT;
-
-                                      return Opacity(
-                                        opacity: dealT.clamp(0.0, 1.0),
-                                        child: Transform.translate(
-                                          offset: Offset(startDx, startDy),
-                                          child: Transform.rotate(
-                                            angle: startRot,
-                                            child: Transform.scale(
-                                              scale: cardScale,
-                                              child: _DealtMovieCard(
-                                                movie: movie,
-                                                onTap: () =>
-                                                    widget.onOpenDetail(movie),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+  Widget _buildCurtainDrawer(StarProfile star) {
+    final drawerBody = Container(
+      decoration: BoxDecoration(
+        color: CineAuraTheme.smokedCharcoal,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: star.accentColor.withValues(alpha: 0.48),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 110,
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _curtainCtrl,
+                builder: (_, _) => CustomPaint(
+                  painter: _ProjectorBeamPainter(
+                    color: star.accentColor,
+                    progress: Curves.easeOut.transform(_curtainCtrl.value),
                   ),
                 ),
-              );
-            },
+              ),
+            ),
           ),
-      ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: star.profileUrl.isNotEmpty
+                            ? PosterImage(
+                                url: star.profileUrl,
+                                alignment: Alignment.topCenter,
+                                memCacheWidth: 185,
+                              )
+                            : _StarMonogram(star: star),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${star.name} • Movies & Series',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          Text(
+                            _loadingMovies
+                                ? 'Dealing filmography cards...'
+                                : '${_starMovies.length} titles found',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF9CA3AF),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: Colors.white70,
+                        size: 20,
+                      ),
+                      onPressed: () => _onTapStar(star),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_loadingMovies)
+                  const SizedBox(
+                    height: 170,
+                    child: Center(
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: CineAuraTheme.goldHighlight,
+                      ),
+                    ),
+                  )
+                else if (_starMovies.isEmpty)
+                  SizedBox(
+                    height: 90,
+                    child: Center(
+                      child: Text(
+                        'Pull down to refresh live TMDB catalog for ${star.name}.',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF9CA3AF),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: 194,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _starMovies.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 11),
+                      itemBuilder: (context, idx) {
+                        final movie = _starMovies[idx];
+                        final cachedTile = RepaintBoundary(
+                          child: _DealtMovieCard(
+                            movie: movie,
+                            onTap: () => widget.onOpenDetail(movie),
+                          ),
+                        );
+                        if (idx >= 5) return cachedTile;
+
+                        return AnimatedBuilder(
+                          animation: _dealCtrl,
+                          child: cachedTile,
+                          builder: (_, child) {
+                            final start = (idx * 0.08).clamp(0.0, 0.42);
+                            final end = (start + 0.56).clamp(0.58, 1.0);
+                            final raw = ((_dealCtrl.value - start) /
+                                    (end - start))
+                                .clamp(0.0, 1.0);
+                            final dealT = Curves.easeOutCubic.transform(raw);
+                            final inv = 1.0 - dealT;
+                            if (inv <= 0.001) return child!;
+
+                            final startDx = (idx % 3 - 1) * -28.0 * inv;
+                            final startDy = -16.0 * inv;
+                            final startRot =
+                                (idx.isEven ? -0.11 : 0.09) * inv;
+                            final cardScale =
+                                (0.82 + 0.18 * dealT).clamp(0.82, 1.0);
+
+                            final matrix = Matrix4.identity()
+                              ..translateByDouble(startDx, startDy, 0.0, 1.0)
+                              ..rotateZ(startRot)
+                              ..scaleByDouble(cardScale, cardScale, 1.0, 1.0);
+
+                            return Transform(
+                              alignment: Alignment.center,
+                              transform: matrix,
+                              child: child,
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+      child: RepaintBoundary(
+        child: SizeTransition(
+          sizeFactor: CurvedAnimation(
+            parent: _curtainCtrl,
+            curve: Curves.easeOutCubic,
+          ),
+          alignment: Alignment.topCenter,
+          child: drawerBody,
+        ),
+      ),
     );
   }
 }
@@ -689,11 +685,12 @@ class _ProjectorBeamPainter extends CustomPainter {
       ..lineTo(cx - bottomHalf, size.height)
       ..close();
 
+    final beamAlpha = (progress * 0.24).clamp(0.0, 0.24);
     final paint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [color, Colors.transparent],
+        colors: [color.withValues(alpha: beamAlpha), Colors.transparent],
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
     canvas.drawPath(path, paint);
   }

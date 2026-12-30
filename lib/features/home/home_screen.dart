@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/services/preferences_service.dart';
@@ -39,24 +38,30 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   late final PageController _heroPageCtrl;
   final ScrollController _scrollCtrl = ScrollController();
+  final ValueNotifier<double> _heroPageOffsetN = ValueNotifier<double>(0.0);
+  final ValueNotifier<int> _activeHeroIdxN = ValueNotifier<int>(0);
+  final ValueNotifier<double> _verticalScrollN = ValueNotifier<double>(0.0);
 
   MediaCategory _selectedCategory = MediaCategory.all;
   ReleaseStatusFilter _releaseFilter = ReleaseStatusFilter.all;
-  double _heroPageOffset = 0.0;
-  double _verticalScroll = 0.0;
 
   @override
   void initState() {
     super.initState();
     _heroPageCtrl = PageController(viewportFraction: 0.65)
       ..addListener(() {
-        if (mounted) {
-          setState(() => _heroPageOffset = _heroPageCtrl.page ?? 0.0);
+        final p = _heroPageCtrl.page ?? 0.0;
+        _heroPageOffsetN.value = p;
+        final rounded = p.round();
+        if (_activeHeroIdxN.value != rounded) {
+          _activeHeroIdxN.value = rounded;
         }
       });
     _scrollCtrl.addListener(() {
-      if (mounted) {
-        setState(() => _verticalScroll = _scrollCtrl.offset);
+      // Only notify while scrolling within the collapsible/sticky top zone (0..340px).
+      final next = _scrollCtrl.offset.clamp(0.0, 340.0);
+      if ((_verticalScrollN.value - next).abs() > 0.5) {
+        _verticalScrollN.value = next;
       }
     });
   }
@@ -65,6 +70,9 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _heroPageCtrl.dispose();
     _scrollCtrl.dispose();
+    _heroPageOffsetN.dispose();
+    _activeHeroIdxN.dispose();
+    _verticalScrollN.dispose();
     super.dispose();
   }
 
@@ -97,30 +105,29 @@ class _HomeScreenState extends State<HomeScreen> {
     return list;
   }
 
-  Color _currentAmbientColor(List<MediaTitle> heroList) {
+  Color _ambientForIndex(List<MediaTitle> heroList, int rawIdx) {
     if (heroList.isEmpty) return CineAuraTheme.primaryViolet;
-    final idx = _heroPageOffset.round().clamp(0, heroList.length - 1);
-    final next = (idx + 1).clamp(0, heroList.length - 1);
-    final frac = (_heroPageOffset - _heroPageOffset.floor()).clamp(0.0, 1.0);
-    return Color.lerp(
-          heroList[idx].ambientColor,
-          heroList[next].ambientColor,
-          frac,
-        ) ??
-        heroList[idx].ambientColor;
+    final idx = rawIdx.clamp(0, heroList.length - 1);
+    return heroList[idx].ambientColor;
   }
 
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredTitles;
     final heroList = filtered.take(8).toList();
-    final ambient = _currentAmbientColor(heroList);
-    final headerBlurRatio = (_verticalScroll / 140).clamp(0.0, 1.0);
+    final heroWidget = widget.isLoading
+        ? _buildHeroShimmer()
+        : _buildArcFanCarousel(heroList);
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        AmbientGlowBackground(ambientColor: ambient),
+        ValueListenableBuilder<int>(
+          valueListenable: _activeHeroIdxN,
+          builder: (_, activeIdx, _) => AmbientGlowBackground(
+            ambientColor: _ambientForIndex(heroList, activeIdx),
+          ),
+        ),
         RefreshIndicator(
           color: CineAuraTheme.goldHighlight,
           backgroundColor: CineAuraTheme.smokedCharcoal,
@@ -130,26 +137,29 @@ class _HomeScreenState extends State<HomeScreen> {
             physics: const AlwaysScrollableScrollPhysics(
               parent: BouncingScrollPhysics(),
             ),
-          slivers: [
-            SliverToBoxAdapter(
-              child: SizedBox(height: MediaQuery.paddingOf(context).top + 114),
-            ),
+            slivers: [
+              SliverToBoxAdapter(
+                child: SizedBox(height: MediaQuery.paddingOf(context).top + 114),
+              ),
 
-            // Arc Fan Hero Carousel with JioHotstar Vertical Parallax Collapse
-            SliverToBoxAdapter(
-              child: Opacity(
-                opacity: (1 - _verticalScroll / 320).clamp(0.25, 1.0),
-                child: Transform.translate(
-                  offset: Offset(0, _verticalScroll * 0.34),
-                  child: Transform.scale(
-                    scale: (1 - _verticalScroll / 1200).clamp(0.86, 1.0),
-                    child: widget.isLoading
-                        ? _buildHeroShimmer()
-                        : _buildArcFanCarousel(heroList),
-                  ),
+              // Arc Fan Hero Carousel with zero-rebuild vertical collapse
+              SliverToBoxAdapter(
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _verticalScrollN,
+                  child: heroWidget,
+                  builder: (_, scrollY, child) {
+                    if (scrollY <= 1.0) return child!;
+                    final collapse = (1.0 - scrollY / 1200).clamp(0.86, 1.0);
+                    return Transform.translate(
+                      offset: Offset(0, scrollY * 0.30),
+                      child: Transform.scale(
+                        scale: collapse,
+                        child: child,
+                      ),
+                    );
+                  },
                 ),
               ),
-            ),
 
             // Rising Content Sheet with smooth gradient top blend (no sharp glow cut)
             SliverToBoxAdapter(
@@ -258,89 +268,99 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         ),
 
-        // Sticky Frosted Glass Header + Category Pills (JioHotstar Scroll Morph)
+        // Sticky Obsidian Glass Header + Category Pills (zero blur-thrash)
         Positioned(
           top: 0,
           left: 0,
           right: 0,
-          child: ClipRect(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(
-                sigmaX: headerBlurRatio * 16,
-                sigmaY: headerBlurRatio * 16,
-              ),
-              child: Container(
-                padding: EdgeInsets.fromLTRB(
-                  18,
-                  MediaQuery.paddingOf(context).top + 8,
-                  18,
-                  12,
-                ),
-                decoration: BoxDecoration(
-                  color: CineAuraTheme.obsidian.withValues(
-                    alpha: headerBlurRatio * 0.78,
-                  ),
-                  border: Border(
-                    bottom: BorderSide(
-                      color: Colors.white.withValues(
-                        alpha: headerBlurRatio * 0.1,
+          child: RepaintBoundary(
+            child: ValueListenableBuilder<double>(
+              valueListenable: _verticalScrollN,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 28,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: CineAuraTheme.primaryCtaGradient,
+                        ),
+                        child: const Icon(
+                          Icons.camera_rounded,
+                          color: Colors.black,
+                          size: 16,
+                        ),
                       ),
-                    ),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 28,
-                          height: 28,
-                          decoration: const BoxDecoration(
+                      const SizedBox(width: 8),
+                      const Text(
+                        'CineAura',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const Spacer(),
+                      GestureDetector(
+                        onTap: onOpenBell,
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
                             shape: BoxShape.circle,
-                            gradient: CineAuraTheme.primaryCtaGradient,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.14),
+                            ),
                           ),
                           child: const Icon(
-                            Icons.camera_rounded,
-                            color: Colors.black,
-                            size: 16,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'CineAura',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
+                            Icons.notifications_none_rounded,
+                            size: 20,
                             color: Colors.white,
                           ),
                         ),
-                        const Spacer(),
-                        GestureDetector(
-                          onTap: onOpenBell,
-                          child: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.14),
-                              ),
-                            ),
-                            child: const Icon(
-                              Icons.notifications_none_rounded,
-                              size: 20,
-                              color: Colors.white,
-                            ),
-                          ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _buildCategoryPills(),
+                ],
+              ),
+              builder: (context, scrollY, headerChild) {
+                final headerRatio = (scrollY / 120).clamp(0.0, 1.0);
+                return Container(
+                  padding: EdgeInsets.fromLTRB(
+                    18,
+                    MediaQuery.paddingOf(context).top + 8,
+                    18,
+                    12,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        CineAuraTheme.obsidian.withValues(
+                          alpha: (0.94 * headerRatio).clamp(0.0, 0.94),
+                        ),
+                        CineAuraTheme.obsidian.withValues(
+                          alpha: (0.82 * headerRatio).clamp(0.0, 0.82),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    _buildCategoryPills(),
-                  ],
-                ),
-              ),
+                    border: Border(
+                      bottom: BorderSide(
+                        color: Colors.white.withValues(
+                          alpha: headerRatio * 0.1,
+                        ),
+                      ),
+                    ),
+                  ),
+                  child: headerChild,
+                );
+              },
             ),
           ),
         ),
@@ -368,6 +388,8 @@ class _HomeScreenState extends State<HomeScreen> {
               HapticFeedback.selectionClick();
               setState(() {
                 _selectedCategory = cat;
+                _activeHeroIdxN.value = 0;
+                _heroPageOffsetN.value = 0.0;
                 if (_heroPageCtrl.hasClients) {
                   _heroPageCtrl.animateToPage(
                     0,
@@ -435,250 +457,242 @@ class _HomeScreenState extends State<HomeScreen> {
             itemCount: heroList.length,
             itemBuilder: (context, index) {
               final title = heroList[index];
-              final delta = index - _heroPageOffset;
-              final absDelta = delta.abs().clamp(0.0, 2.0);
-              final scale = (1.0 - absDelta * 0.10).clamp(0.85, 1.0);
-              final arcDropY = absDelta * absDelta * 16.0;
-              final rotZ = delta * 0.10;
-              final fgShift = delta * 22.0;
-
-              return Transform.translate(
-                offset: Offset(0, arcDropY),
-                child: Transform.rotate(
-                  angle: rotZ,
-                  child: Transform.scale(
-                    scale: scale,
-                    child: GestureDetector(
-                      onTap: () => widget.onOpenDetail(title),
-                      onLongPress: () => _openPeek(title),
-                      child: Hero(
-                        tag: 'poster_${title.id}',
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 12,
+              final staticCard = RepaintBoundary(
+                child: GestureDetector(
+                  onTap: () => widget.onOpenDetail(title),
+                  onLongPress: () => _openPeek(title),
+                  child: Hero(
+                    tag: 'poster_${title.id}',
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.22),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: title.ambientColor.withValues(alpha: 0.20),
+                            blurRadius: 24,
+                            spreadRadius: -3,
+                            offset: const Offset(0, 8),
                           ),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(24),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.22),
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: title.ambientColor.withValues(
-                                  alpha: absDelta < 0.4 ? 0.26 : 0.08,
-                                ),
-                                blurRadius: 34,
-                                spreadRadius: -3,
-                                offset: const Offset(0, 10),
+                        ],
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          PosterImage(
+                            url: title.posterUrl,
+                            memCacheWidth: 700,
+                          ),
+                          const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Color(0x44000000),
+                                  Colors.transparent,
+                                  Color(0xEE090A0F),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              Transform.translate(
-                                offset: Offset(-delta * 16, 0),
-                                child: Transform.scale(
-                                  scale: 1.08,
-                                  child: PosterImage(
-                                    url: title.posterUrl,
-                                    memCacheWidth: 700,
+                          Positioned(
+                            top: 14,
+                            left: 14,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: title.isFullVideoPending
+                                    ? CineAuraTheme.accentAmber
+                                        .withValues(alpha: 0.88)
+                                    : (title.isJustReleased
+                                        ? CineAuraTheme.primaryViolet
+                                            .withValues(alpha: 0.85)
+                                        : Colors.black
+                                            .withValues(alpha: 0.55)),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(
+                                  color: Colors.white.withValues(
+                                    alpha: 0.24,
                                   ),
                                 ),
                               ),
-                              const DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      Color(0x44000000),
-                                      Colors.transparent,
-                                      Color(0xEE090A0F),
+                              child: Text(
+                                title.isComingSoon
+                                    ? 'COMING • ${title.smartReleaseBadge}'
+                                    : (title.isFullVideoPending
+                                        ? '4K SOON • TRAILER'
+                                        : '4K LIVE • ${title.smartReleaseBadge}'),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: title.isFullVideoPending
+                                      ? Colors.black
+                                      : Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            left: 16,
+                            right: 16,
+                            bottom: 16,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    {title.languageLabel, ...title.genres}
+                                        .take(3)
+                                        .join(' • '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: CineAuraTheme.goldHighlight,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    title.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 21,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: [
+                                      GestureDetector(
+                                        onTap: () => title.isFullVideoPending
+                                            ? widget.onOpenDetail(title)
+                                            : widget.onPlayTitle(title),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 8,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            borderRadius:
+                                                BorderRadius.circular(99),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                title.isFullVideoPending
+                                                    ? Icons
+                                                        .confirmation_num_rounded
+                                                    : Icons.play_arrow_rounded,
+                                                color: Colors.black,
+                                                size: 18,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                title.isFullVideoPending
+                                                    ? 'VIP Coming Soon'
+                                                    : 'Watch Now',
+                                                style: const TextStyle(
+                                                  color: Colors.black,
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 12.5,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.all(8),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.14,
+                                          ),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.2),
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          Icons.info_outline_rounded,
+                                          color: Colors.white,
+                                          size: 16,
+                                        ),
+                                      ),
                                     ],
                                   ),
-                                ),
+                                ],
                               ),
-                              Positioned(
-                                top: 14,
-                                left: 14,
-                                child: Transform.translate(
-                                  offset: Offset(fgShift * 0.5, 0),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: title.isFullVideoPending
-                                          ? CineAuraTheme.accentAmber
-                                              .withValues(alpha: 0.88)
-                                          : (title.isJustReleased
-                                              ? CineAuraTheme.primaryViolet
-                                                  .withValues(alpha: 0.85)
-                                              : Colors.black
-                                                  .withValues(alpha: 0.55)),
-                                      borderRadius: BorderRadius.circular(99),
-                                      border: Border.all(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.24,
-                                        ),
-                                      ),
-                                    ),
-                                    child: Text(
-                                      title.isComingSoon
-                                          ? 'COMING • ${title.smartReleaseBadge}'
-                                          : (title.isFullVideoPending
-                                              ? '4K SOON • TRAILER'
-                                              : '4K LIVE • ${title.smartReleaseBadge}'),
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: title.isFullVideoPending
-                                            ? Colors.black
-                                            : Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                left: 16,
-                                right: 16,
-                                bottom: 16,
-                                child: Transform.translate(
-                                  offset: Offset(fgShift, 0),
-                                  child: Material(
-                                    color: Colors.transparent,
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          {title.languageLabel, ...title.genres}
-                                              .take(3)
-                                              .join(' • '),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                            color: CineAuraTheme.goldHighlight,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          title.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 21,
-                                            fontWeight: FontWeight.w900,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 10),
-                                        Row(
-                                          children: [
-                                            GestureDetector(
-                                              onTap: () => title.isFullVideoPending
-                                                  ? widget.onOpenDetail(title)
-                                                  : widget.onPlayTitle(title),
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 16,
-                                                  vertical: 8,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.white,
-                                                  borderRadius:
-                                                      BorderRadius.circular(99),
-                                                ),
-                                                child: Row(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    Icon(
-                                                      title.isFullVideoPending
-                                                          ? Icons
-                                                              .confirmation_num_rounded
-                                                          : Icons
-                                                              .play_arrow_rounded,
-                                                      color: Colors.black,
-                                                      size: 18,
-                                                    ),
-                                                    const SizedBox(width: 4),
-                                                    Text(
-                                                      title.isFullVideoPending
-                                                          ? 'VIP Coming Soon'
-                                                          : 'Watch Now',
-                                                      style: const TextStyle(
-                                                        color: Colors.black,
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                        fontSize: 12.5,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Container(
-                                              padding: const EdgeInsets.all(8),
-                                              decoration: BoxDecoration(
-                                                color: Colors.white.withValues(
-                                                  alpha: 0.14,
-                                                ),
-                                                shape: BoxShape.circle,
-                                                border: Border.all(
-                                                  color: Colors.white
-                                                      .withValues(alpha: 0.2),
-                                                ),
-                                              ),
-                                              child: const Icon(
-                                                Icons.info_outline_rounded,
-                                                color: Colors.white,
-                                                size: 16,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
                 ),
               );
+
+              return ValueListenableBuilder<double>(
+                valueListenable: _heroPageOffsetN,
+                child: staticCard,
+                builder: (_, pageOffset, cardChild) {
+                  final delta = index - pageOffset;
+                  final absDelta = delta.abs().clamp(0.0, 2.0);
+                  final scale = (1.0 - absDelta * 0.10).clamp(0.85, 1.0);
+                  final arcDropY = absDelta * absDelta * 16.0;
+                  final rotZ = delta * 0.10;
+                  final matrix = Matrix4.identity()
+                    ..translateByDouble(0.0, arcDropY, 0.0, 1.0)
+                    ..rotateZ(rotZ)
+                    ..scaleByDouble(scale, scale, 1.0, 1.0);
+                  return Transform(
+                    alignment: Alignment.center,
+                    transform: matrix,
+                    child: cardChild,
+                  );
+                },
+              );
             },
           ),
         ),
         const SizedBox(height: 4),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(heroList.length, (i) {
-            final active = i == _heroPageOffset.round();
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 240),
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              width: active ? 22 : 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: active ? Colors.white : Colors.white.withValues(alpha: 0.3),
-                borderRadius: BorderRadius.circular(99),
-              ),
-            );
-          }),
+        ValueListenableBuilder<int>(
+          valueListenable: _activeHeroIdxN,
+          builder: (_, activeIndex, _) => Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(heroList.length, (i) {
+              final active = i == activeIndex;
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                width: active ? 22 : 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color:
+                      active ? Colors.white : Colors.white.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              );
+            }),
+          ),
         ),
       ],
     );

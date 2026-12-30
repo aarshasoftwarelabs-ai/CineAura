@@ -124,157 +124,163 @@ class _ExploreScreenState extends State<ExploreScreen>
     final safeIdx =
         comingSoon.isEmpty ? 0 : _activeIndex.clamp(0, comingSoon.length - 1);
 
-    return AnimatedBuilder(
-      animation: Listenable.merge([prefs, _flipCtrl]),
-      builder: (context, _) {
-        return ListView(
-          padding: EdgeInsets.fromLTRB(
-            18,
-            MediaQuery.paddingOf(context).top + 16,
-            18,
-            120,
-          ),
-          children: [
-            Row(
-              children: [
-                const Flexible(
-                  child: Text(
-                    'Release Calendar',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w900,
-                      color: Colors.white,
+    return ListView.builder(
+      padding: EdgeInsets.fromLTRB(
+        18,
+        MediaQuery.paddingOf(context).top + 16,
+        18,
+        120,
+      ),
+      itemCount: released.length + 1,
+      itemBuilder: (context, itemIndex) {
+        if (itemIndex == 0) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Flexible(
+                    child: Text(
+                      'Release Calendar',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: CineAuraTheme.accentAmber.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(
+                        color: CineAuraTheme.accentAmber.withValues(alpha: 0.55),
+                      ),
+                    ),
+                    child: Text(
+                      '${comingSoon.length} Upcoming',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: CineAuraTheme.goldHighlight,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              const Text(
+                'Nearest release moves to the front • Flip pages like a calendar.',
+                style: TextStyle(fontSize: 12.5, color: Color(0xFF9CA3AF)),
+              ),
+              const SizedBox(height: 18),
+              if (comingSoon.isEmpty)
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
+                  padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: CineAuraTheme.accentAmber.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(99),
+                    color: CineAuraTheme.smokedCharcoal,
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(
-                      color: CineAuraTheme.accentAmber.withValues(alpha: 0.55),
+                      color: Colors.white.withValues(alpha: 0.08),
                     ),
                   ),
-                  child: Text(
-                    '${comingSoon.length} Upcoming',
+                  child: const Text(
+                    'No upcoming releases found right now. Pull down on Home to refresh.',
+                    style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF)),
+                  ),
+                )
+              else ...[
+                AnimatedBuilder(
+                  animation: prefs,
+                  builder: (_, _) => _buildDeskFlipCalendarStack(
+                    comingSoon: comingSoon,
+                    safeIdx: safeIdx,
+                    prefs: prefs,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _buildFlipControlsBar(
+                  safeIdx: safeIdx,
+                  total: comingSoon.length,
+                ),
+              ],
+              const SizedBox(height: 24),
+              Row(
+                children: [
+                  const Flexible(
+                    child: Text(
+                      'Now Released • Ready to Stream',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${released.length}',
                     style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: CineAuraTheme.goldHighlight,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: CineAuraTheme.successGreen,
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 5),
-            const Text(
-              'Nearest release moves to the front • Flip pages like a calendar.',
-              style: TextStyle(fontSize: 12.5, color: Color(0xFF9CA3AF)),
-            ),
-            const SizedBox(height: 18),
-
-            if (comingSoon.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: CineAuraTheme.smokedCharcoal,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.08),
-                  ),
-                ),
-                child: const Text(
-                  'No upcoming releases found right now. Pull down on Home to refresh.',
-                  style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF)),
-                ),
-              )
-            else ...[
-              _buildDeskFlipCalendarStack(
-                comingSoon: comingSoon,
-                safeIdx: safeIdx,
-                prefs: prefs,
+                ],
               ),
-              const SizedBox(height: 14),
-              _buildFlipControlsBar(
-                safeIdx: safeIdx,
-                total: comingSoon.length,
-              ),
+              const SizedBox(height: 12),
             ],
+          );
+        }
 
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                const Flexible(
-                  child: Text(
-                    'Now Released • Ready to Stream',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  '${released.length}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: CineAuraTheme.successGreen,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            ...released.map(
-              (m) => ListTile(
-                onTap: () => widget.onOpenDetail(m),
-                contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                leading: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: PosterImage(
-                    url: m.posterUrl.isNotEmpty ? m.posterUrl : m.backdropUrl,
-                    alignment: Alignment.topCenter,
-                    width: 54,
-                    height: 76,
-                    memCacheWidth: 200,
-                  ),
-                ),
-                title: Text(
-                  m.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                    fontSize: 14,
-                  ),
-                ),
-                subtitle: Text(
-                  '${m.category.label} • ${m.formattedReleaseDate} • ${m.rating > 0 ? '${m.rating.toStringAsFixed(1)} ★' : 'NEW'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF9CA3AF),
-                  ),
-                ),
-                trailing: const Icon(
-                  Icons.chevron_right_rounded,
-                  color: Colors.white54,
-                ),
+        final m = released[itemIndex - 1];
+        return RepaintBoundary(
+          child: ListTile(
+            onTap: () => widget.onOpenDetail(m),
+            contentPadding: const EdgeInsets.symmetric(vertical: 4),
+            leading: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: PosterImage(
+                url: m.posterUrl.isNotEmpty ? m.posterUrl : m.backdropUrl,
+                alignment: Alignment.topCenter,
+                width: 54,
+                height: 76,
+                memCacheWidth: 200,
               ),
             ),
-          ],
+            title: Text(
+              m.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+                fontSize: 14,
+              ),
+            ),
+            subtitle: Text(
+              '${m.category.label} • ${m.formattedReleaseDate} • ${m.rating > 0 ? '${m.rating.toStringAsFixed(1)} ★' : 'NEW'}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF9CA3AF),
+              ),
+            ),
+            trailing: const Icon(
+              Icons.chevron_right_rounded,
+              color: Colors.white54,
+            ),
+          ),
         );
       },
     );
@@ -291,9 +297,14 @@ class _ExploreScreenState extends State<ExploreScreen>
     final next2 =
         safeIdx + 2 < comingSoon.length ? comingSoon[safeIdx + 2] : null;
 
-    final animT = _flipCtrl.isAnimating
-        ? Curves.easeInOutCubic.transform(_flipCtrl.value)
-        : 1.0;
+    final outgoingSheet = _outgoingIndex < comingSoon.length
+        ? RepaintBoundary(
+            child: _buildFrontCalendarSheet(
+              title: comingSoon[_outgoingIndex],
+              prefs: prefs,
+            ),
+          )
+        : null;
 
     return GestureDetector(
       onHorizontalDragEnd: (details) {
@@ -354,26 +365,33 @@ class _ExploreScreenState extends State<ExploreScreen>
                 ),
 
                 // Outgoing page flipping upward around the top binder rings!
-                if (_flipCtrl.isAnimating &&
-                    _outgoingIndex < comingSoon.length)
+                if (outgoingSheet != null)
                   Positioned.fill(
                     child: IgnorePointer(
-                      child: Opacity(
-                        opacity: (1.0 - animT).clamp(0.0, 1.0),
-                        child: Transform(
-                          alignment: Alignment.topCenter,
-                          transform: Matrix4.identity()
-                            ..setEntry(3, 2, 0.0016)
-                            ..rotateX(
-                              (_flippingForward ? -1 : 1) *
-                                  animT *
-                                  (math.pi * 0.55),
+                      child: AnimatedBuilder(
+                        animation: _flipCtrl,
+                        child: outgoingSheet,
+                        builder: (_, sheetChild) {
+                          if (!_flipCtrl.isAnimating) {
+                            return const SizedBox.shrink();
+                          }
+                          final animT =
+                              Curves.easeInOutCubic.transform(_flipCtrl.value);
+                          return Opacity(
+                            opacity: (1.0 - animT).clamp(0.0, 1.0),
+                            child: Transform(
+                              alignment: Alignment.topCenter,
+                              transform: Matrix4.identity()
+                                ..setEntry(3, 2, 0.0014)
+                                ..rotateX(
+                                  (_flippingForward ? -1 : 1) *
+                                      animT *
+                                      (math.pi * 0.55),
+                                ),
+                              child: sheetChild,
                             ),
-                          child: _buildFrontCalendarSheet(
-                            title: comingSoon[_outgoingIndex],
-                            prefs: prefs,
-                          ),
-                        ),
+                          );
+                        },
                       ),
                     ),
                   ),
