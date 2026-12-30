@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
@@ -7,7 +6,6 @@ import '../../core/services/catalog_service.dart';
 import '../../core/services/device_controls_service.dart';
 import '../../core/services/download_vault_service.dart';
 import '../../core/services/preferences_service.dart';
-import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
 import 'youtube_trailer_player_screen.dart';
 
@@ -23,6 +21,14 @@ enum VideoFitMode {
   final String description;
 }
 
+enum _GestureMode {
+  none,
+  horizontalSeek,
+  verticalBrightness,
+  verticalVolume,
+  pinchZoom,
+}
+
 class MiniPlayerResult {
   const MiniPlayerResult({
     required this.title,
@@ -35,8 +41,10 @@ class MiniPlayerResult {
   final Duration position;
 }
 
-/// Custom landscape OTT Video Player supporting online streams AND offline
-/// AES-CTR decrypted playback via `127.0.0.1` loopback proxy.
+/// Custom landscape OTT Video Player in Minimalist Director's Cut White UI,
+/// supporting native 1080p/4K sharp playback, horizontal swipe-to-seek,
+/// Screen Adjust modes + pinch zoom, real device brightness/volume sync, and
+/// offline AES-CTR decrypted streams.
 class CustomVideoPlayerScreen extends StatefulWidget {
   const CustomVideoPlayerScreen({
     super.key,
@@ -69,17 +77,25 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
   bool _isLocked = false;
   bool _cinemaDim = false;
   double _playbackSpeed = 1.0;
-  double _brightness = 0.6;
-  double _volume = 0.8;
+  double _brightness = 0.75;
+  double _volume = 0.82;
   VideoFitMode _fitMode = VideoFitMode.fit;
   double _pinchScale = 1.0;
   double _basePinchScale = 1.0;
-  bool _isPinching = false;
   String? _screenModeBanner;
   bool _showBrightnessHud = false;
   bool _showVolumeHud = false;
   String? _seekRippleText;
   bool _seekRippleLeft = false;
+
+  _GestureMode _gestureMode = _GestureMode.none;
+  double _accumDx = 0.0;
+  double _accumDy = 0.0;
+  bool _isHorizontalSwiping = false;
+  int _swipeStartSec = 0;
+  int _swipeTargetSec = 0;
+  int _swipeDeltaSec = 0;
+
   bool _isScrubbing = false;
   double _scrubSeconds = 0.0;
   Timer? _hideTimer;
@@ -255,17 +271,21 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
       _pinchScale = 1.0;
       _showScreenMenu = false;
     });
-    _showScreenBanner('Screen: ${mode.label} • ${mode.description}');
+    _showScreenBanner('Screen • ${mode.label} (${mode.description})');
     _scheduleAutoHide();
   }
 
+  /// Renders the native video texture at full pixel clarity (no downsampling or blur).
   Widget _buildAdjustedVideoSurface(VideoPlayerController ctrl) {
+    final nativeSize = ctrl.value.size;
     final ratio = ctrl.value.aspectRatio > 0 ? ctrl.value.aspectRatio : (16 / 9);
-    const virtualHeight = 1000.0;
-    final virtualWidth = ratio * virtualHeight;
+    final videoWidth =
+        nativeSize.width > 0 ? nativeSize.width : (ratio * 1920.0);
+    final videoHeight = nativeSize.height > 0 ? nativeSize.height : 1920.0;
+
     final rawVideo = SizedBox(
-      width: virtualWidth,
-      height: virtualHeight,
+      width: videoWidth,
+      height: videoHeight,
       child: VideoPlayer(ctrl),
     );
 
@@ -327,21 +347,6 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
     });
   }
 
-  Color _currentAmbilightColor() {
-    final chapters = widget.title.chapters;
-    if (chapters.isEmpty || _controller == null) {
-      return widget.title.ambientColor;
-    }
-    final sec = _isScrubbing
-        ? _scrubSeconds.round()
-        : _controller!.value.position.inSeconds;
-    var active = chapters.first.sceneColor;
-    for (final c in chapters) {
-      if (sec >= c.startSeconds) active = c.sceneColor;
-    }
-    return active;
-  }
-
   String _chapterLabelFor(int sec) {
     final chapters = widget.title.chapters;
     if (chapters.isEmpty) return _formatDuration(Duration(seconds: sec));
@@ -361,6 +366,15 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
     return '$mins:$secs';
   }
 
+  String _metadataSubtitle() {
+    final parts = <String>[
+      '${widget.title.releaseYear}',
+      if (widget.title.languageLabel.isNotEmpty) widget.title.languageLabel,
+      widget.title.durationLabel,
+    ];
+    return parts.join('  •  ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final ctrl = _controller;
@@ -368,9 +382,11 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
     final position = initialized ? ctrl.value.position : Duration.zero;
     final duration = initialized ? ctrl.value.duration : const Duration(minutes: 1);
     final totalSecs = duration.inSeconds.clamp(1, 999999).toDouble();
-    final currentSecs = _isScrubbing
-        ? _scrubSeconds.clamp(0.0, totalSecs)
-        : position.inSeconds.clamp(0, totalSecs.toInt()).toDouble();
+    final currentSecs = _isHorizontalSwiping
+        ? _swipeTargetSec.toDouble().clamp(0.0, totalSecs)
+        : (_isScrubbing
+              ? _scrubSeconds.clamp(0.0, totalSecs)
+              : position.inSeconds.clamp(0, totalSecs.toInt()).toDouble());
 
     final introStart = widget.episode?.introStartSec ?? 4;
     final introEnd = widget.episode?.introEndSec ?? 16;
@@ -379,43 +395,25 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
         position.inSeconds >= introStart &&
         position.inSeconds <= introEnd;
 
-    final ambilight = _currentAmbilightColor();
-
     return Scaffold(
-      backgroundColor: _cinemaDim ? Colors.black : CineAuraTheme.deepTheater,
+      backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Ambilight theater halo around video frame
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 500),
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                radius: _cinemaDim ? 0.95 : 1.1,
-                colors: [
-                  ambilight.withValues(alpha: _cinemaDim ? 0.36 : 0.24),
-                  Colors.black,
-                ],
-              ),
-            ),
-          ),
-
-          // Video Surface with Screen Adjust Fit/Fill/Stretch/16:9 + Pinch Zoom
+          // Pure black theater canvas + full-clarity video surface
           Center(
             child: _initializing
-                ? const CircularProgressIndicator(
-                    color: CineAuraTheme.primaryViolet,
-                  )
+                ? const CircularProgressIndicator(color: Colors.white)
                 : _error != null
                 ? Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 28),
                     child: Container(
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: CineAuraTheme.smokedCharcoal.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(20),
+                        color: const Color(0xFF14151B),
+                        borderRadius: BorderRadius.circular(18),
                         border: Border.all(
-                          color: CineAuraTheme.accentAmber.withValues(alpha: 0.45),
+                          color: Colors.white.withValues(alpha: 0.25),
                         ),
                       ),
                       child: Column(
@@ -423,7 +421,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                         children: [
                           const Icon(
                             Icons.cloud_off_rounded,
-                            color: CineAuraTheme.goldHighlight,
+                            color: Colors.white,
                             size: 36,
                           ),
                           const SizedBox(height: 10),
@@ -447,7 +445,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: Colors.white,
                                   side: BorderSide(
-                                    color: Colors.white.withValues(alpha: 0.3),
+                                    color: Colors.white.withValues(alpha: 0.35),
                                   ),
                                 ),
                                 child: const Text('Go Back'),
@@ -472,13 +470,16 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                   );
                                 },
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: CineAuraTheme.primaryViolet,
-                                  foregroundColor: Colors.white,
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: Colors.black,
                                 ),
-                                icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                                icon: const Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 18,
+                                ),
                                 label: const Text('Watch Trailer'),
                               ),
-                              ElevatedButton(
+                              OutlinedButton(
                                 onPressed: () {
                                   setState(() {
                                     _error = null;
@@ -486,9 +487,11 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                   });
                                   _initPlayer();
                                 },
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: CineAuraTheme.accentAmber,
-                                  foregroundColor: Colors.black,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  side: BorderSide(
+                                    color: Colors.white.withValues(alpha: 0.35),
+                                  ),
                                 ),
                                 child: const Text('Retry'),
                               ),
@@ -501,7 +504,13 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                 : _buildAdjustedVideoSurface(ctrl!),
           ),
 
-          // Gesture Layer: Left real brightness / Right real volume / Double-tap seek / Pinch zoom
+          // Dim cinema contrast veil when user toggles Dim ON (keeps picture clean)
+          if (_cinemaDim && _error == null)
+            IgnorePointer(
+              child: Container(color: Colors.black.withValues(alpha: 0.18)),
+            ),
+
+          // Gesture Layer: Left Brightness / Right Volume / Horizontal Swipe Seek / Pinch Zoom / Double-Tap
           if (!_isLocked && _error == null)
             LayoutBuilder(
               builder: (context, constraints) {
@@ -516,27 +525,61 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                   onDoubleTap: () {},
                   onScaleStart: (d) {
                     _basePinchScale = _pinchScale;
-                    _isPinching = d.pointerCount >= 2;
+                    _accumDx = 0.0;
+                    _accumDy = 0.0;
+                    _gestureMode = d.pointerCount >= 2
+                        ? _GestureMode.pinchZoom
+                        : _GestureMode.none;
+                    _swipeStartSec = position.inSeconds;
+                    _swipeTargetSec = _swipeStartSec;
+                    _swipeDeltaSec = 0;
                   },
                   onScaleUpdate: (d) async {
-                    if (d.pointerCount >= 2 || (d.scale - 1.0).abs() > 0.04) {
+                    if (d.pointerCount >= 2 ||
+                        _gestureMode == _GestureMode.pinchZoom ||
+                        (d.scale - 1.0).abs() > 0.04) {
                       final nextZoom =
                           (_basePinchScale * d.scale).clamp(1.0, 2.5);
                       setState(() {
-                        _isPinching = true;
+                        _gestureMode = _GestureMode.pinchZoom;
                         _showBrightnessHud = false;
                         _showVolumeHud = false;
+                        _isHorizontalSwiping = false;
                         _pinchScale = nextZoom;
                         _screenModeBanner =
                             'Zoom ${nextZoom.toStringAsFixed(2)}x';
                       });
                       return;
                     }
-                    if (_isPinching) return;
+
+                    final dx = d.focalPointDelta.dx;
                     final dy = d.focalPointDelta.dy;
-                    if (dy.abs() < 0.2) return;
-                    final isLeft = d.localFocalPoint.dx < halfWidth;
-                    if (isLeft) {
+                    _accumDx += dx;
+                    _accumDy += dy;
+
+                    if (_gestureMode == _GestureMode.none) {
+                      if (_accumDx.abs() < 6 && _accumDy.abs() < 6) return;
+                      if (_accumDx.abs() > _accumDy.abs()) {
+                        _gestureMode = _GestureMode.horizontalSeek;
+                      } else {
+                        _gestureMode = d.localFocalPoint.dx < halfWidth
+                            ? _GestureMode.verticalBrightness
+                            : _GestureMode.verticalVolume;
+                      }
+                    }
+
+                    if (_gestureMode == _GestureMode.horizontalSeek) {
+                      if (!initialized) return;
+                      final deltaSec = (_accumDx * 0.35).round();
+                      final target = (_swipeStartSec + deltaSec)
+                          .clamp(0, duration.inSeconds.clamp(1, 999999));
+                      setState(() {
+                        _isHorizontalSwiping = true;
+                        _swipeTargetSec = target;
+                        _swipeDeltaSec = target - _swipeStartSec;
+                      });
+                    } else if (_gestureMode ==
+                        _GestureMode.verticalBrightness) {
                       final nextBright =
                           (_brightness - dy * 0.0045).clamp(0.01, 1.0);
                       setState(() {
@@ -545,7 +588,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                         _brightness = nextBright;
                       });
                       await DeviceControlsService.setBrightness(nextBright);
-                    } else {
+                    } else if (_gestureMode == _GestureMode.verticalVolume) {
                       final nextVol = (_volume - dy * 0.0045).clamp(0.0, 1.0);
                       setState(() {
                         _showVolumeHud = true;
@@ -553,16 +596,24 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                         _volume = nextVol;
                       });
                       await DeviceControlsService.setVolume(nextVol);
-                      await _controller?.setVolume(nextVol <= 0.01 ? 0.0 : 1.0);
+                      await _controller?.setVolume(
+                        nextVol <= 0.01 ? 0.0 : 1.0,
+                      );
                     }
                   },
-                  onScaleEnd: (_) {
-                    if (_isPinching) {
-                      _isPinching = false;
+                  onScaleEnd: (_) async {
+                    if (_gestureMode == _GestureMode.pinchZoom) {
                       _showScreenBanner(
                         'Zoom ${_pinchScale.toStringAsFixed(2)}x',
                       );
+                    } else if (_gestureMode == _GestureMode.horizontalSeek &&
+                        _isHorizontalSwiping &&
+                        initialized) {
+                      final target = _swipeTargetSec;
+                      setState(() => _isHorizontalSwiping = false);
+                      await ctrl.seekTo(Duration(seconds: target));
                     }
+                    _gestureMode = _GestureMode.none;
                     if (_showBrightnessHud || _showVolumeHud) {
                       setState(() {
                         _showBrightnessHud = false;
@@ -579,50 +630,93 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
               onTap: _toggleControls,
             ),
 
-          // Double-tap -10s / +10s ripple feedback
-          if (_seekRippleText != null)
+          // Horizontal Push-Swipe Seek Live Indicator (Replaces Center -10/+10 Buttons)
+          if (_isHorizontalSwiping)
+            Align(
+              alignment: const Alignment(0, -0.34),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.78),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.55),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _swipeDeltaSec >= 0
+                          ? Icons.fast_forward_rounded
+                          : Icons.fast_rewind_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${_formatDuration(Duration(seconds: _swipeTargetSec))}  (${_swipeDeltaSec >= 0 ? '+${_swipeDeltaSec}s' : '${_swipeDeltaSec}s'})',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          // Double-tap subtle white seek feedback
+          if (_seekRippleText != null && !_isHorizontalSwiping)
             Align(
               alignment: _seekRippleLeft
                   ? const Alignment(-0.55, 0)
                   : const Alignment(0.55, 0),
               child: Container(
-                width: 96,
-                height: 96,
+                width: 82,
+                height: 82,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: ambilight.withValues(alpha: 0.35),
+                  color: Colors.black.withValues(alpha: 0.55),
                   border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.35),
+                    color: Colors.white.withValues(alpha: 0.55),
                   ),
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   _seekRippleText!,
                   style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
                     color: Colors.white,
                   ),
                 ),
               ),
             ),
 
-          // Vertical Edge Brightness & Volume HUD Pills
-          if (_showBrightnessHud)
-            _edgeHud(
+          // Option 4 Hairline Brightness (Left) & Volume (Right) Needles in Pure White
+          if ((_showControls && !_isLocked && _error == null) ||
+              _showBrightnessHud)
+            _edgeHairlineHud(
               alignment: Alignment.centerLeft,
-              icon: Icons.wb_sunny_rounded,
               value: _brightness,
-              color: CineAuraTheme.accentAmber,
+              label: '${(_brightness * 100).round().clamp(0, 100)}%',
+              textOnRight: true,
+              emphasized: _showBrightnessHud,
             ),
-          if (_showVolumeHud)
-            _edgeHud(
+          if ((_showControls && !_isLocked && _error == null) ||
+              _showVolumeHud)
+            _edgeHairlineHud(
               alignment: Alignment.centerRight,
-              icon: _volume <= 0.01
-                  ? Icons.volume_off_rounded
-                  : Icons.volume_up_rounded,
               value: _volume,
-              color: CineAuraTheme.primaryViolet,
+              label: '${(_volume * 100).round().clamp(0, 100)}%',
+              textOnRight: false,
+              emphasized: _showVolumeHud,
             ),
 
           if (_screenModeBanner != null)
@@ -631,35 +725,36 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
-                  vertical: 8,
+                  vertical: 7,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.78),
+                  color: Colors.black.withValues(alpha: 0.8),
                   borderRadius: BorderRadius.circular(99),
                   border: Border.all(
-                    color: CineAuraTheme.goldHighlight.withValues(alpha: 0.65),
+                    color: Colors.white.withValues(alpha: 0.55),
                   ),
                 ),
                 child: Text(
                   _screenModeBanner!,
                   style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: CineAuraTheme.goldHighlight,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
                   ),
                 ),
               ),
             ),
 
-          // HUD Controls Overlay
+          // Option 4 Minimalist White HUD Controls Overlay
           if (_showControls)
             Container(
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
+                  stops: [0.0, 0.22, 0.76, 1.0],
                   colors: [
-                    Color(0xAA000000),
+                    Color(0xB3000000),
                     Colors.transparent,
                     Colors.transparent,
                     Color(0xCC000000),
@@ -669,13 +764,13 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
               child: SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
+                    horizontal: 20,
                     vertical: 10,
                   ),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      // Top Bar
+                      // Minimal Whisper Top Strip
                       Row(
                         children: [
                           if (!_isLocked)
@@ -687,29 +782,63 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                               onPressed: () => Navigator.of(context).pop(),
                             ),
                           Expanded(
-                            child: Text(
-                              widget.episode != null
-                                  ? 'S${widget.episode!.seasonNumber} E${widget.episode!.episodeNumber} • ${widget.episode!.title}'
-                                  : widget.title.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  widget.episode != null
+                                      ? 'S${widget.episode!.seasonNumber} E${widget.episode!.episodeNumber} • ${widget.episode!.title}'
+                                      : widget.title.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.8,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _metadataSubtitle(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                    color: Colors.white.withValues(alpha: 0.72),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           if (!_isLocked) ...[
-                            _hudPill(
-                              label: _cinemaDim ? 'Dim: ON' : 'Dim: OFF',
-                              onTap: () =>
-                                  setState(() => _cinemaDim = !_cinemaDim),
+                            IconButton(
+                              tooltip: _cinemaDim ? 'Dim: ON' : 'Dim: OFF',
+                              icon: Icon(
+                                _cinemaDim
+                                    ? Icons.brightness_4_rounded
+                                    : Icons.brightness_6_outlined,
+                                color: Colors.white.withValues(
+                                  alpha: _cinemaDim ? 1.0 : 0.85,
+                                ),
+                                size: 21,
+                              ),
+                              onPressed: () {
+                                HapticFeedback.selectionClick();
+                                setState(() => _cinemaDim = !_cinemaDim);
+                                _scheduleAutoHide();
+                              },
                             ),
-                            const SizedBox(width: 8),
-                            _hudPill(
-                              label: 'Mini ↓',
-                              onTap: () {
+                            IconButton(
+                              tooltip: 'Mini Player',
+                              icon: Icon(
+                                Icons.picture_in_picture_alt_rounded,
+                                color: Colors.white.withValues(alpha: 0.85),
+                                size: 21,
+                              ),
+                              onPressed: () {
                                 Navigator.of(context).pop(
                                   MiniPlayerResult(
                                     title: widget.title,
@@ -719,16 +848,15 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                 );
                               },
                             ),
-                            const SizedBox(width: 8),
                           ],
                           IconButton(
+                            tooltip: _isLocked ? 'Unlock' : 'Lock',
                             icon: Icon(
                               _isLocked
                                   ? Icons.lock_rounded
-                                  : Icons.lock_open_rounded,
-                              color: _isLocked
-                                  ? CineAuraTheme.goldHighlight
-                                  : Colors.white,
+                                  : Icons.lock_outline_rounded,
+                              color: Colors.white,
+                              size: 21,
                             ),
                             onPressed: () =>
                                 setState(() => _isLocked = !_isLocked),
@@ -736,196 +864,146 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                         ],
                       ),
 
-                      // Center Transport Controls
+                      // Clean Single Center Play / Pause Ring (No -10 / +10 buttons, swipe instead)
                       if (!_isLocked && initialized)
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            _transportButton(
-                              label: '-10s',
-                              onTap: () => _seekBy(-10, leftSide: true),
-                            ),
-                            const SizedBox(width: 28),
-                            GestureDetector(
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                if (ctrl.value.isPlaying) {
-                                  ctrl.pause();
-                                } else {
-                                  ctrl.play();
-                                  _scheduleAutoHide();
-                                }
-                                setState(() {});
-                              },
-                              child: ClipOval(
-                                child: BackdropFilter(
-                                  filter: ImageFilter.blur(
-                                    sigmaX: 10,
-                                    sigmaY: 10,
-                                  ),
-                                  child: Container(
-                                    width: 64,
-                                    height: 64,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.2,
-                                      ),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.3,
-                                        ),
-                                      ),
-                                    ),
-                                    child: Icon(
-                                      ctrl.value.isPlaying
-                                          ? Icons.pause_rounded
-                                          : Icons.play_arrow_rounded,
-                                      size: 36,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
+                        GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            if (ctrl.value.isPlaying) {
+                              ctrl.pause();
+                            } else {
+                              ctrl.play();
+                              _scheduleAutoHide();
+                            }
+                            setState(() {});
+                          },
+                          child: Container(
+                            width: 64,
+                            height: 64,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.42),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.65),
+                                width: 1.4,
                               ),
                             ),
-                            const SizedBox(width: 28),
-                            _transportButton(
-                              label: '+10s',
-                              onTap: () => _seekBy(10, leftSide: false),
+                            child: Icon(
+                              ctrl.value.isPlaying
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 34,
+                              color: Colors.white,
                             ),
-                          ],
+                          ),
                         )
                       else
                         const SizedBox.shrink(),
 
-                      // Bottom Timeline + Skip Intro + Chapter Bubble
+                      // Option 4 Ticked Hairline Timeline + White Minimal Pills (No 1080p Pill)
                       if (!_isLocked)
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  '${_formatDuration(position)} / ${_formatDuration(duration)}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.white70,
-                                  ),
+                            if (_isScrubbing || showSkipIntro)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    if (_isScrubbing)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 11,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(
+                                            alpha: 0.72,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            99,
+                                          ),
+                                          border: Border.all(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.45,
+                                            ),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          _chapterLabelFor(
+                                            _scrubSeconds.round(),
+                                          ),
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      const SizedBox.shrink(),
+                                    if (showSkipIntro)
+                                      GestureDetector(
+                                        onTap: () async {
+                                          HapticFeedback.mediumImpact();
+                                          await ctrl.seekTo(
+                                            Duration(seconds: introEnd + 1),
+                                          );
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 13,
+                                            vertical: 5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(
+                                              alpha: 0.68,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              99,
+                                            ),
+                                            border: Border.all(
+                                              color: Colors.white.withValues(
+                                                alpha: 0.7,
+                                              ),
+                                            ),
+                                          ),
+                                          child: const Text(
+                                            'Skip Intro →',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
-                                if (_isScrubbing)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.16,
-                                      ),
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.25,
-                                        ),
-                                      ),
-                                    ),
-                                    child: Text(
-                                      _chapterLabelFor(_scrubSeconds.round()),
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                                if (showSkipIntro)
-                                  GestureDetector(
-                                    onTap: () async {
-                                      HapticFeedback.mediumImpact();
-                                      await ctrl.seekTo(
-                                        Duration(seconds: introEnd + 1),
-                                      );
-                                    },
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.18,
-                                        ),
-                                        borderRadius: BorderRadius.circular(99),
-                                        border: Border.all(
-                                          color: CineAuraTheme.goldHighlight
-                                              .withValues(alpha: 0.7),
-                                        ),
-                                      ),
-                                      child: const Text(
-                                        'Skip Intro →',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w800,
-                                          color: CineAuraTheme.goldHighlight,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            SliderTheme(
-                              data: SliderThemeData(
-                                trackHeight: 4,
-                                thumbShape: const RoundSliderThumbShape(
-                                  enabledThumbRadius: 7,
-                                ),
-                                activeTrackColor: CineAuraTheme.primaryViolet,
-                                inactiveTrackColor:
-                                    Colors.white.withValues(alpha: 0.22),
-                                thumbColor: CineAuraTheme.goldHighlight,
                               ),
-                              child: Slider(
-                                min: 0,
-                                max: totalSecs,
-                                value: currentSecs,
-                                onChangeStart: (v) {
-                                  setState(() {
-                                    _isScrubbing = true;
-                                    _scrubSeconds = v;
-                                  });
-                                },
-                                onChanged: (v) {
-                                  setState(() => _scrubSeconds = v);
-                                },
-                                onChangeEnd: (v) async {
-                                  await ctrl?.seekTo(
-                                    Duration(seconds: v.round()),
-                                  );
-                                  setState(() => _isScrubbing = false);
-                                  _scheduleAutoHide();
-                                },
-                              ),
-                            ),
                             if (_showScreenMenu)
                               Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: Center(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
                                   child: SingleChildScrollView(
                                     scrollDirection: Axis.horizontal,
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 7,
+                                        horizontal: 8,
+                                        vertical: 5,
                                       ),
                                       decoration: BoxDecoration(
                                         color: Colors.black.withValues(
-                                          alpha: 0.82,
+                                          alpha: 0.85,
                                         ),
                                         borderRadius: BorderRadius.circular(99),
                                         border: Border.all(
-                                          color: CineAuraTheme.primaryViolet
-                                              .withValues(alpha: 0.55),
+                                          color: Colors.white.withValues(
+                                            alpha: 0.35,
+                                          ),
                                         ),
                                       ),
                                       child: Row(
@@ -944,23 +1022,16 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                               child: GestureDetector(
                                                 onTap: () =>
                                                     _selectFitMode(mode),
-                                                child: AnimatedContainer(
-                                                  duration: const Duration(
-                                                    milliseconds: 180,
-                                                  ),
+                                                child: Container(
                                                   padding: const EdgeInsets
                                                       .symmetric(
-                                                    horizontal: 12,
-                                                    vertical: 5,
+                                                    horizontal: 11,
+                                                    vertical: 4,
                                                   ),
                                                   decoration: BoxDecoration(
                                                     color: active
-                                                        ? CineAuraTheme
-                                                            .accentAmber
-                                                        : Colors.white
-                                                            .withValues(
-                                                              alpha: 0.08,
-                                                            ),
+                                                        ? Colors.white
+                                                        : Colors.transparent,
                                                     borderRadius:
                                                         BorderRadius.circular(
                                                       99,
@@ -971,7 +1042,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                                     style: TextStyle(
                                                       fontSize: 11.5,
                                                       fontWeight:
-                                                          FontWeight.w800,
+                                                          FontWeight.w700,
                                                       color: active
                                                           ? Colors.black
                                                           : Colors.white,
@@ -988,20 +1059,18 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                                 left: 4,
                                               ),
                                               child: GestureDetector(
-                                                onTap: () => _selectFitMode(
-                                                  _fitMode,
-                                                ),
+                                                onTap: () =>
+                                                    _selectFitMode(_fitMode),
                                                 child: Container(
                                                   padding: const EdgeInsets
                                                       .symmetric(
                                                     horizontal: 10,
-                                                    vertical: 5,
+                                                    vertical: 4,
                                                   ),
                                                   decoration: BoxDecoration(
-                                                    color: CineAuraTheme
-                                                        .primaryViolet
+                                                    color: Colors.white
                                                         .withValues(
-                                                          alpha: 0.35,
+                                                          alpha: 0.16,
                                                         ),
                                                     borderRadius:
                                                         BorderRadius.circular(
@@ -1026,60 +1095,138 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                   ),
                                 ),
                               ),
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                            // Option 4 Hairline Track with Subtle Vertical Ticks
+                            SizedBox(
+                              height: 28,
+                              child: Stack(
+                                alignment: Alignment.center,
                                 children: [
-                                  _hudPill(
-                                    icon: Icons.aspect_ratio_rounded,
-                                    label: (_pinchScale - 1.0).abs() >= 0.02
-                                        ? 'Screen: ${_pinchScale.toStringAsFixed(1)}x'
-                                        : 'Screen: ${_fitMode.label}',
-                                    highlight: _showScreenMenu ||
-                                        _fitMode != VideoFitMode.fit ||
-                                        (_pinchScale - 1.0).abs() >= 0.02,
-                                    onTap: () {
-                                      HapticFeedback.selectionClick();
-                                      setState(
-                                        () => _showScreenMenu =
-                                            !_showScreenMenu,
-                                      );
-                                      _scheduleAutoHide();
-                                    },
+                                  IgnorePointer(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                      ),
+                                      child: CustomPaint(
+                                        size: const Size(double.infinity, 10),
+                                        painter: _TimelineTicksPainter(),
+                                      ),
+                                    ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  _hudPill(
-                                    label: '${_playbackSpeed}x Speed',
-                                    onTap: () async {
-                                      const speeds = [
-                                        1.0,
-                                        1.25,
-                                        1.5,
-                                        2.0,
-                                        0.75,
-                                      ];
-                                      final next = speeds[
-                                          (speeds.indexOf(_playbackSpeed) + 1) %
-                                              speeds.length];
-                                      setState(() => _playbackSpeed = next);
-                                      await ctrl?.setPlaybackSpeed(next);
-                                    },
-                                  ),
-                                  const SizedBox(width: 8),
-                                  _hudPill(
-                                    label: 'Audio: ${_currentAudio.label}',
-                                    onTap: _switchAudioTrack,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  _hudPill(
-                                    label: widget.offlineUri != null
-                                        ? 'AES-CTR Offline'
-                                        : '1080p HD',
-                                    onTap: () {},
+                                  SliderTheme(
+                                    data: SliderThemeData(
+                                      trackHeight: 2.0,
+                                      overlayShape:
+                                          const RoundSliderOverlayShape(
+                                        overlayRadius: 14,
+                                      ),
+                                      thumbShape: const RoundSliderThumbShape(
+                                        enabledThumbRadius: 6,
+                                      ),
+                                      activeTrackColor: Colors.white,
+                                      inactiveTrackColor: Colors.white
+                                          .withValues(alpha: 0.28),
+                                      thumbColor: Colors.white,
+                                      overlayColor: Colors.white.withValues(
+                                        alpha: 0.14,
+                                      ),
+                                    ),
+                                    child: Slider(
+                                      min: 0,
+                                      max: totalSecs,
+                                      value: currentSecs,
+                                      onChangeStart: (v) {
+                                        setState(() {
+                                          _isScrubbing = true;
+                                          _scrubSeconds = v;
+                                        });
+                                      },
+                                      onChanged: (v) {
+                                        setState(() => _scrubSeconds = v);
+                                      },
+                                      onChangeEnd: (v) async {
+                                        await ctrl?.seekTo(
+                                          Duration(seconds: v.round()),
+                                        );
+                                        setState(() => _isScrubbing = false);
+                                        _scheduleAutoHide();
+                                      },
+                                    ),
                                   ),
                                 ],
                               ),
+                            ),
+                            const SizedBox(height: 4),
+                            // Bottom Pills Left (Screen, Speed, Audio — No 1080p Pill) + Timestamp Right
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: Row(
+                                      children: [
+                                        _hudPill(
+                                          label: (_pinchScale - 1.0).abs() >=
+                                                  0.02
+                                              ? 'Screen • ${_pinchScale.toStringAsFixed(1)}x'
+                                              : 'Screen • ${_fitMode.label}',
+                                          active: _showScreenMenu ||
+                                              _fitMode != VideoFitMode.fit ||
+                                              (_pinchScale - 1.0).abs() >= 0.02,
+                                          onTap: () {
+                                            HapticFeedback.selectionClick();
+                                            setState(
+                                              () => _showScreenMenu =
+                                                  !_showScreenMenu,
+                                            );
+                                            _scheduleAutoHide();
+                                          },
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _hudPill(
+                                          label: 'Speed • ${_playbackSpeed}x',
+                                          active: _playbackSpeed != 1.0,
+                                          onTap: () async {
+                                            const speeds = [
+                                              1.0,
+                                              1.25,
+                                              1.5,
+                                              2.0,
+                                              0.75,
+                                            ];
+                                            final next = speeds[(speeds.indexOf(
+                                                      _playbackSpeed,
+                                                    ) +
+                                                    1) %
+                                                speeds.length];
+                                            setState(
+                                              () => _playbackSpeed = next,
+                                            );
+                                            await ctrl?.setPlaybackSpeed(next);
+                                            _scheduleAutoHide();
+                                          },
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _hudPill(
+                                          label: 'Audio • ${_currentAudio.label}',
+                                          onTap: _switchAudioTrack,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Text(
+                                  '${_formatDuration(position)}  /  ${_formatDuration(duration)}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white.withValues(alpha: 0.85),
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         )
@@ -1095,81 +1242,69 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
     );
   }
 
-  Widget _edgeHud({
+  Widget _edgeHairlineHud({
     required Alignment alignment,
-    required IconData icon,
     required double value,
-    required Color color,
+    required String label,
+    required bool textOnRight,
+    required bool emphasized,
   }) {
-    final pct = (value * 100).round().clamp(0, 100);
-    return Align(
-      alignment: alignment,
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 24),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.72),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
+    final norm = value.clamp(0.0, 1.0);
+    const barHeight = 124.0;
+    final needleTrack = SizedBox(
+      width: 16,
+      height: barHeight,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: 1.8,
+            height: barHeight,
+            color: Colors.white.withValues(alpha: emphasized ? 0.45 : 0.28),
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              width: 2.2,
+              height: barHeight * norm,
+              color: Colors.white,
+            ),
+          ),
+          Positioned(
+            bottom: ((barHeight - 8) * norm).clamp(0.0, barHeight - 8),
+            child: Container(
               width: 8,
-              height: 92,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(99),
-              ),
-              alignment: Alignment.bottomCenter,
-              child: Container(
-                width: 8,
-                height: 92 * value.clamp(0.0, 1.0),
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.circular(99),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Icon(icon, color: Colors.white, size: 18),
-            const SizedBox(height: 3),
-            Text(
-              '$pct%',
-              style: const TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w800,
+              height: 8,
+              decoration: const BoxDecoration(
                 color: Colors.white,
+                shape: BoxShape.circle,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
-  }
 
-  Widget _transportButton({
-    required String label,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 52,
-        height: 52,
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.12),
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w800,
-            color: Colors.white,
+    final pctText = Text(
+      label,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: emphasized ? FontWeight.w800 : FontWeight.w600,
+        color: Colors.white.withValues(alpha: emphasized ? 1.0 : 0.8),
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+
+    return IgnorePointer(
+      child: Align(
+        alignment: alignment,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: textOnRight
+                ? [needleTrack, const SizedBox(width: 8), pctText]
+                : [pctText, const SizedBox(width: 8), needleTrack],
           ),
         ),
       ),
@@ -1179,42 +1314,51 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
   Widget _hudPill({
     required String label,
     required VoidCallback onTap,
-    IconData? icon,
-    bool highlight = false,
+    bool active = false,
   }) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
         decoration: BoxDecoration(
-          color: highlight
-              ? CineAuraTheme.primaryViolet.withValues(alpha: 0.35)
-              : Colors.white.withValues(alpha: 0.12),
+          color: active
+              ? Colors.white.withValues(alpha: 0.22)
+              : Colors.black.withValues(alpha: 0.42),
           borderRadius: BorderRadius.circular(99),
           border: Border.all(
-            color: highlight
-                ? CineAuraTheme.goldHighlight.withValues(alpha: 0.75)
-                : Colors.white.withValues(alpha: 0.2),
+            color: Colors.white.withValues(alpha: active ? 0.85 : 0.34),
+            width: 1.0,
           ),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 14, color: CineAuraTheme.goldHighlight),
-              const SizedBox(width: 5),
-            ],
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-          ],
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: Colors.white,
+          ),
         ),
       ),
     );
   }
+}
+
+class _TimelineTicksPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.32)
+      ..strokeWidth = 1.0;
+    const count = 28;
+    for (var i = 0; i <= count; i++) {
+      final x = (size.width / count) * i;
+      final tall = i % 7 == 0;
+      final top = tall ? 1.0 : 3.0;
+      final bottom = tall ? size.height - 1.0 : size.height - 3.0;
+      canvas.drawLine(Offset(x, top), Offset(x, bottom), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

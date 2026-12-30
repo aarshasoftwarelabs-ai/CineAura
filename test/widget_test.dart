@@ -510,8 +510,12 @@ void main() {
       expect(calls, contains('getBrightness'));
       expect(calls, contains('getVolume'));
 
-      expect(find.text('Screen: Fit'), findsOneWidget);
-      await tester.tap(find.text('Screen: Fit'));
+      expect(find.text('Screen • Fit'), findsOneWidget);
+      expect(find.text('1080p HD'), findsNothing);
+      expect(find.text('-10s'), findsNothing);
+      expect(find.text('+10s'), findsNothing);
+
+      await tester.tap(find.text('Screen • Fit'));
       await tester.pump(const Duration(milliseconds: 150));
 
       for (final mode in VideoFitMode.values) {
@@ -520,7 +524,7 @@ void main() {
 
       await tester.tap(find.text('Fill'));
       await tester.pump(const Duration(milliseconds: 150));
-      expect(find.text('Screen: Fill'), findsOneWidget);
+      expect(find.text('Screen • Fill'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       expect(calls, contains('resetBrightness'));
