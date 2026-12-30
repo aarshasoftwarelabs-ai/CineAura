@@ -373,4 +373,71 @@ void main() {
       equals('Melcow Pondicherry 2026'),
     );
   });
+
+  test('mergeLiveResults keeps all 100+ uploaded Gujarati and Bollywood movies visible', () {
+    MediaTitle makeItem({
+      required String id,
+      required String title,
+      required MediaCategory category,
+      int? tmdbId,
+      String streamUrl = 'https://cdn.example.com/v.m3u8',
+    }) {
+      return MediaTitle(
+        id: id,
+        title: title,
+        tagline: '',
+        overview: '',
+        category: category,
+        languageLabel: category.label,
+        releaseYear: 2025,
+        rating: 8.2,
+        runtimeMinutes: 130,
+        posterUrl: '',
+        backdropUrl: '',
+        ambientColor: const Color(0xFF8B5CF6),
+        genres: [category.label],
+        streamUrl: streamUrl,
+        tmdbId: tmdbId,
+      );
+    }
+
+    final supabaseRows = <MediaTitle>[
+      for (var i = 0; i < 85; i++)
+        makeItem(
+          id: 'sb_bolly_$i',
+          title: 'BOLLY $i',
+          category: MediaCategory.bollywood,
+          tmdbId: 1000 + i,
+          streamUrl: 'https://cdn.example.com/bolly_$i.m3u8',
+        ),
+      for (var i = 0; i < 25; i++)
+        makeItem(
+          id: 'sb_guj_$i',
+          title: 'GUJ $i',
+          category: MediaCategory.gujarati,
+          tmdbId: 2000 + i,
+          streamUrl: 'https://cdn.example.com/guj_$i.m3u8',
+        ),
+    ];
+
+    final tmdbGuj = [
+      makeItem(
+        id: 'tmdb_mv_9999',
+        title: 'TMDB PREVIEW',
+        category: MediaCategory.gujarati,
+        tmdbId: 9999,
+        streamUrl: '',
+      ),
+    ];
+
+    final merged = CatalogService.mergeLiveResults([supabaseRows, tmdbGuj]);
+    final gujItems =
+        merged.where((m) => m.category == MediaCategory.gujarati).toList();
+    final bollyItems =
+        merged.where((m) => m.category == MediaCategory.bollywood).toList();
+
+    expect(bollyItems.length, equals(85));
+    expect(gujItems.length, equals(26));
+    expect(gujItems.first.id, equals('sb_guj_0'));
+  });
 }

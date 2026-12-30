@@ -295,14 +295,23 @@ class AdminHandler(BaseHTTPRequestHandler):
             if not gcore_key:
                 self._send_json(400, {"error": "GCORE_API_KEY missing in environment variables"})
                 return
-            status, data = http_json(
-                "https://api.gcore.com/streaming/videos",
-                headers={"Authorization": f"APIKey {gcore_key}"},
-            )
-            if status >= 400:
-                self._send_json(status, {"error": data})
-                return
-            items = data if isinstance(data, list) else data.get("results", [])
+            items = []
+            page = 1
+            while page <= 20:
+                status, data = http_json(
+                    f"https://api.gcore.com/streaming/videos?per_page=100&page={page}",
+                    headers={"Authorization": f"APIKey {gcore_key}"},
+                )
+                if status >= 400:
+                    self._send_json(status, {"error": data})
+                    return
+                batch = data if isinstance(data, list) else data.get("results", [])
+                if not batch:
+                    break
+                items.extend(batch)
+                if len(batch) < 100:
+                    break
+                page += 1
             hydrated = []
             for v in items:
                 if (
@@ -400,11 +409,22 @@ class AdminHandler(BaseHTTPRequestHandler):
             headers = {"apikey": sb_key}
             if not sb_key.startswith("sb_publishable_") or _AUTH_SESSION.get("access_token"):
                 headers["Authorization"] = f"Bearer {bearer}"
-            status, data = http_json(
-                f"{sb_url}/rest/v1/titles?select=*,video_sources(*)&order=release_at.desc&limit=40",
-                headers=headers,
-            )
-            self._send_json(status, data if isinstance(data, dict) else {"titles": data})
+            all_titles = []
+            offset = 0
+            page_size = 500
+            while offset < 10000:
+                status, data = http_json(
+                    f"{sb_url}/rest/v1/titles?select=*,video_sources(*)&order=created_at.desc,release_at.desc&offset={offset}&limit={page_size}",
+                    headers=headers,
+                )
+                if status >= 400 or not isinstance(data, list):
+                    self._send_json(status, data if isinstance(data, dict) else {"titles": data})
+                    return
+                all_titles.extend(data)
+                if len(data) < page_size:
+                    break
+                offset += page_size
+            self._send_json(200, {"titles": all_titles})
             return
 
         if parsed.path == "/api/supabase/requests":

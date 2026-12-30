@@ -251,32 +251,7 @@ class CatalogService {
       _fetchTvMazeSeries(),
     ]);
 
-    // Interleave live TMDB / Supabase / public lists round-robin so "All" shows
-    // a balanced mix of Gujarati, Bollywood, Hollywood, and Web Series up front.
-    final combined = <MediaTitle>[];
-    final maxLen = liveResults.fold<int>(
-      0,
-      (m, list) => list.length > m ? list.length : m,
-    );
-    for (var i = 0; i < maxLen; i++) {
-      for (final list in liveResults) {
-        if (i < list.length) {
-          final item = list[i];
-          final duplicate = combined.any(
-            (existing) =>
-                existing.id == item.id ||
-                (item.tmdbId != null && existing.tmdbId == item.tmdbId) ||
-                (item.id.startsWith('gcore_') &&
-                    existing.id.startsWith('sb_') &&
-                    item.streamUrl.isNotEmpty &&
-                    existing.streamUrl == item.streamUrl),
-          );
-          if (!duplicate) {
-            combined.add(item);
-          }
-        }
-      }
-    }
+    final combined = mergeLiveResults(liveResults);
     // Keep live working API data; only add emergency fallback entries when
     // offline OR when live Coming Soon feeds failed on mobile carrier networks.
     if (combined.isEmpty) {
@@ -695,13 +670,25 @@ class CatalogService {
 
   Future<List<MediaTitle>> _fetchSupabaseTitles() async {
     try {
-      final rows = await Supabase.instance.client
-          .from('titles')
-          .select('*, video_sources(*)')
-          .inFilter('status', ['released', 'upcoming'])
-          .order('created_at', ascending: false)
-          .limit(60);
-      final list = (rows as List<dynamic>).map((raw) {
+      const pageSize = 250;
+      const maxRows = 10000;
+      final allRows = <dynamic>[];
+      var offset = 0;
+      while (offset < maxRows) {
+        final batch = await Supabase.instance.client
+            .from('titles')
+            .select('*, video_sources(*)')
+            .inFilter('status', ['released', 'upcoming'])
+            .order('created_at', ascending: false)
+            .range(offset, offset + pageSize - 1);
+        final batchList = batch as List<dynamic>;
+        if (batchList.isEmpty) break;
+        allRows.addAll(batchList);
+        if (batchList.length < pageSize) break;
+        offset += pageSize;
+      }
+
+      final list = allRows.map((raw) {
         final r = raw as Map<String, dynamic>;
         final catStr = (r['category'] as String?) ?? 'hollywood';
         final category = MediaCategory.values.firstWhere(
@@ -970,6 +957,77 @@ class CatalogService {
     }
   }
 
+  /// Merges uploaded Supabase/Gcore lists ahead of discovery feeds while
+  /// interleaving across all 4 categories and deduplicating by ID / TMDB ID / URL.
+  static List<MediaTitle> mergeLiveResults(List<List<MediaTitle>> liveResults) {
+    final combined = <MediaTitle>[];
+    final seenIds = <String>{};
+    final seenTmdbIds = <int>{};
+    final seenSupabaseStreams = <String>{};
+
+    void addUnique(MediaTitle item) {
+      if (seenIds.contains(item.id)) return;
+      if (item.tmdbId != null && seenTmdbIds.contains(item.tmdbId)) return;
+      if (item.id.startsWith('gcore_') &&
+          item.streamUrl.isNotEmpty &&
+          seenSupabaseStreams.contains(item.streamUrl)) {
+        return;
+      }
+      seenIds.add(item.id);
+      if (item.tmdbId != null) seenTmdbIds.add(item.tmdbId!);
+      if (item.id.startsWith('sb_') && item.streamUrl.isNotEmpty) {
+        seenSupabaseStreams.add(item.streamUrl);
+      }
+      combined.add(item);
+    }
+
+    final uploadedByCategory = <MediaCategory, List<MediaTitle>>{
+      MediaCategory.gujarati: [],
+      MediaCategory.bollywood: [],
+      MediaCategory.hollywood: [],
+      MediaCategory.webSeries: [],
+    };
+    final discoveryLists = <List<MediaTitle>>[];
+
+    for (final list in liveResults) {
+      final discovery = <MediaTitle>[];
+      for (final item in list) {
+        if (item.id.startsWith('sb_') || item.id.startsWith('gcore_')) {
+          (uploadedByCategory[item.category] ??
+                  uploadedByCategory[MediaCategory.hollywood]!)
+              .add(item);
+        } else {
+          discovery.add(item);
+        }
+      }
+      if (discovery.isNotEmpty) {
+        discoveryLists.add(discovery);
+      }
+    }
+
+    final uploadedBuckets = uploadedByCategory.values.toList();
+    final maxUploaded = uploadedBuckets.fold<int>(
+      0,
+      (m, list) => list.length > m ? list.length : m,
+    );
+    for (var i = 0; i < maxUploaded; i++) {
+      for (final bucket in uploadedBuckets) {
+        if (i < bucket.length) addUnique(bucket[i]);
+      }
+    }
+
+    final maxDiscovery = discoveryLists.fold<int>(
+      0,
+      (m, list) => list.length > m ? list.length : m,
+    );
+    for (var i = 0; i < maxDiscovery; i++) {
+      for (final list in discoveryLists) {
+        if (i < list.length) addUnique(list[i]);
+      }
+    }
+    return combined;
+  }
+
   /// Strips video extensions & scene release tags (e.g.
   /// "Melcow.Pondicherry.2026.1080p.JHS.WEB-DL.Hindi-Multi.DDP5.1.ESub.x264-HDHub4u.Ag"
   /// -> "Melcow Pondicherry 2026") so titles are clean & match TMDB reliably.
@@ -1020,131 +1078,146 @@ class CatalogService {
 
     try {
       final client = await _getTmdbClient();
-      await Future.wait(targets.map((idx) async {
-        final m = items[idx];
-        final kind = m.isSeries ? 'tv' : 'movie';
-        Map<String, dynamic>? match;
-        try {
-          if (m.tmdbId != null && m.tmdbId! > 0) {
-            final resp = await client.get<Map<String, dynamic>>(
-              '${AppConfig.tmdbBaseUrl}/$kind/${m.tmdbId}',
-              queryParameters: {
-                if (AppConfig.tmdbApiKey.isNotEmpty)
-                  'api_key': AppConfig.tmdbApiKey,
-              },
-            );
-            match = resp.data;
-          } else {
-            final split = splitTitleAndYear(m.title);
-            if (split.query.isEmpty) return;
-            final yearParam = kind == 'tv' ? 'first_air_date_year' : 'year';
-            var resp = await client.get<Map<String, dynamic>>(
-              '${AppConfig.tmdbBaseUrl}/search/$kind',
-              queryParameters: {
-                if (AppConfig.tmdbApiKey.isNotEmpty)
-                  'api_key': AppConfig.tmdbApiKey,
-                'query': split.query,
-                yearParam: ?split.year,
-                'include_adult': false,
-              },
-            );
-            var results =
-                (resp.data?['results'] as List<dynamic>?) ?? const [];
-            if (results.isEmpty && split.year != null) {
-              resp = await client.get<Map<String, dynamic>>(
+      const batchSize = 8;
+      for (var start = 0; start < targets.length; start += batchSize) {
+        final chunk = targets.sublist(
+          start,
+          start + batchSize > targets.length ? targets.length : start + batchSize,
+        );
+        await Future.wait(chunk.map((idx) async {
+          final m = items[idx];
+          final kind = m.isSeries ? 'tv' : 'movie';
+          Map<String, dynamic>? match;
+          try {
+            if (m.tmdbId != null && m.tmdbId! > 0) {
+              final resp = await client.get<Map<String, dynamic>>(
+                '${AppConfig.tmdbBaseUrl}/$kind/${m.tmdbId}',
+                queryParameters: {
+                  if (AppConfig.tmdbApiKey.isNotEmpty)
+                    'api_key': AppConfig.tmdbApiKey,
+                },
+              );
+              match = resp.data;
+            } else {
+              final split = splitTitleAndYear(m.title);
+              if (split.query.isEmpty) return;
+              final yearParam = kind == 'tv' ? 'first_air_date_year' : 'year';
+              var resp = await client.get<Map<String, dynamic>>(
                 '${AppConfig.tmdbBaseUrl}/search/$kind',
                 queryParameters: {
                   if (AppConfig.tmdbApiKey.isNotEmpty)
                     'api_key': AppConfig.tmdbApiKey,
                   'query': split.query,
+                  yearParam: ?split.year,
                   'include_adult': false,
                 },
               );
-              results =
+              var results =
                   (resp.data?['results'] as List<dynamic>?) ?? const [];
+              if (results.isEmpty && split.year != null) {
+                resp = await client.get<Map<String, dynamic>>(
+                  '${AppConfig.tmdbBaseUrl}/search/$kind',
+                  queryParameters: {
+                    if (AppConfig.tmdbApiKey.isNotEmpty)
+                      'api_key': AppConfig.tmdbApiKey,
+                    'query': split.query,
+                    'include_adult': false,
+                  },
+                );
+                results =
+                    (resp.data?['results'] as List<dynamic>?) ?? const [];
+              }
+              if (results.isNotEmpty) {
+                match = results.first as Map<String, dynamic>;
+              }
             }
-            if (results.isNotEmpty) {
-              match = results.first as Map<String, dynamic>;
-            }
-          }
-        } catch (_) {}
+          } catch (_) {}
 
-        if (match == null) return;
-        final posterPath = match['poster_path'] as String?;
-        final backdropPath = match['backdrop_path'] as String?;
-        final resolvedPoster = posterPath != null
-            ? '${AppConfig.tmdbImageBase}$posterPath'
-            : m.posterUrl;
-        final resolvedCover = backdropPath != null
-            ? '${AppConfig.tmdbBackdropBase}$backdropPath'
-            : (posterPath != null
-                ? '${AppConfig.tmdbImageBase}$posterPath'
-                : m.backdropUrl);
-        final rawTitle =
-            ((match['title'] as String?) ?? (match['name'] as String?) ?? '')
-                .trim();
-        final resolvedTitle = rawTitle.isNotEmpty
-            ? rawTitle.toUpperCase()
-            : cleanSearchTitle(m.title).toUpperCase();
-        final rawDate = (match['release_date'] as String?) ??
-            (match['first_air_date'] as String?) ??
-            '';
-        final parsedDate =
-            rawDate.isNotEmpty ? DateTime.tryParse(rawDate) : m.releaseDate;
+          if (match == null) return;
+          final posterPath = match['poster_path'] as String?;
+          final backdropPath = match['backdrop_path'] as String?;
+          final resolvedPoster = posterPath != null
+              ? '${AppConfig.tmdbImageBase}$posterPath'
+              : m.posterUrl;
+          final resolvedCover = backdropPath != null
+              ? '${AppConfig.tmdbBackdropBase}$backdropPath'
+              : (posterPath != null
+                  ? '${AppConfig.tmdbImageBase}$posterPath'
+                  : m.backdropUrl);
+          final rawTitle =
+              ((match['title'] as String?) ?? (match['name'] as String?) ?? '')
+                  .trim();
+          final resolvedTitle = rawTitle.isNotEmpty
+              ? rawTitle.toUpperCase()
+              : cleanSearchTitle(m.title).toUpperCase();
+          final rawDate = (match['release_date'] as String?) ??
+              (match['first_air_date'] as String?) ??
+              '';
+          final parsedDate =
+              rawDate.isNotEmpty ? DateTime.tryParse(rawDate) : m.releaseDate;
 
-        items[idx] = MediaTitle(
-          id: m.id,
-          title: resolvedTitle,
-          tagline: m.tagline,
-          overview: m.overview.isNotEmpty
-              ? m.overview
-              : ((match['overview'] as String?) ?? m.overview),
-          category: m.category,
-          languageLabel: m.languageLabel,
-          releaseYear: parsedDate?.year ?? m.releaseYear,
-          rating: m.rating > 0
-              ? m.rating
-              : (((match['vote_average'] as num?)?.toDouble()) ?? m.rating),
-          runtimeMinutes: m.runtimeMinutes,
-          posterUrl: resolvedPoster,
-          backdropUrl: resolvedCover,
-          ambientColor: m.ambientColor,
-          genres: m.genres,
-          streamUrl: m.streamUrl,
-          sourceType: m.sourceType,
-          hasFullMovieVideo: m.hasFullMovieVideo,
-          isSeries: m.isSeries,
-          isUpcoming: m.isUpcoming,
-          isJustReleased: m.isJustReleased,
-          isDownloadable: m.isDownloadable,
-          fileSizeMb: m.fileSizeMb,
-          releaseCountdownLabel: m.releaseCountdownLabel,
-          releaseDate: parsedDate,
-          tmdbId: (match['id'] as num?)?.toInt() ?? m.tmdbId,
-          requestCount: m.requestCount,
-          trailerYoutubeKey: m.trailerYoutubeKey,
-          youtubeFullVideoId: m.youtubeFullVideoId,
-          audioTracks: m.audioTracks,
-          cast: m.cast,
-          episodes: m.episodes,
-          chapters: m.chapters,
-        );
-      }));
+          items[idx] = MediaTitle(
+            id: m.id,
+            title: resolvedTitle,
+            tagline: m.tagline,
+            overview: m.overview.isNotEmpty
+                ? m.overview
+                : ((match['overview'] as String?) ?? m.overview),
+            category: m.category,
+            languageLabel: m.languageLabel,
+            releaseYear: parsedDate?.year ?? m.releaseYear,
+            rating: m.rating > 0
+                ? m.rating
+                : (((match['vote_average'] as num?)?.toDouble()) ?? m.rating),
+            runtimeMinutes: m.runtimeMinutes,
+            posterUrl: resolvedPoster,
+            backdropUrl: resolvedCover,
+            ambientColor: m.ambientColor,
+            genres: m.genres,
+            streamUrl: m.streamUrl,
+            sourceType: m.sourceType,
+            hasFullMovieVideo: m.hasFullMovieVideo,
+            isSeries: m.isSeries,
+            isUpcoming: m.isUpcoming,
+            isJustReleased: m.isJustReleased,
+            isDownloadable: m.isDownloadable,
+            fileSizeMb: m.fileSizeMb,
+            releaseCountdownLabel: m.releaseCountdownLabel,
+            releaseDate: parsedDate,
+            tmdbId: (match['id'] as num?)?.toInt() ?? m.tmdbId,
+            requestCount: m.requestCount,
+            trailerYoutubeKey: m.trailerYoutubeKey,
+            youtubeFullVideoId: m.youtubeFullVideoId,
+            audioTracks: m.audioTracks,
+            cast: m.cast,
+            episodes: m.episodes,
+            chapters: m.chapters,
+          );
+        }));
+      }
     } catch (_) {}
   }
 
   Future<void> _attachUploadRequestCounts(List<MediaTitle> items) async {
     try {
-      final rows = await Supabase.instance.client
-          .from('upload_requests')
-          .select('request_key, request_count')
-          .limit(100);
+      const pageSize = 250;
       final map = <String, int>{};
-      for (final raw in (rows as List<dynamic>)) {
-        final r = raw as Map<String, dynamic>;
-        final key = r['request_key'] as String?;
-        final cnt = (r['request_count'] as num?)?.toInt() ?? 0;
-        if (key != null && cnt > 0) map[key] = cnt;
+      var offset = 0;
+      while (offset < 5000) {
+        final batch = await Supabase.instance.client
+            .from('upload_requests')
+            .select('request_key, request_count')
+            .range(offset, offset + pageSize - 1);
+        final rows = batch as List<dynamic>;
+        if (rows.isEmpty) break;
+        for (final raw in rows) {
+          final r = raw as Map<String, dynamic>;
+          final key = r['request_key'] as String?;
+          final cnt = (r['request_count'] as num?)?.toInt() ?? 0;
+          if (key != null && cnt > 0) map[key] = cnt;
+        }
+        if (rows.length < pageSize) break;
+        offset += pageSize;
       }
       if (map.isEmpty) return;
       for (var i = 0; i < items.length; i++) {

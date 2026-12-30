@@ -239,10 +239,13 @@
         <div class="card">
           <div class="card-head">
             <h2>3. Category, Release Date & Publish</h2>
-            <span id="releaseModePill" class="pill ok">RELEASED</span>
+            <div class="row" style="gap:8px">
+              <button class="btn-ghost" style="padding:5px 10px;font-size:11.5px" onclick="resetPublishForm()">+ Clear Form</button>
+              <span id="releaseModePill" class="pill ok">RELEASED</span>
+            </div>
           </div>
           <label>Title</label>
-          <input id="titleInput" placeholder="Movie or Web Series Title" />
+          <input id="titleInput" placeholder="Movie or Web Series Title" oninput="onManualTitleEdit()" />
           <label>Overview</label>
           <textarea id="overviewInput" rows="2" placeholder="Story summary..."></textarea>
 
@@ -323,8 +326,11 @@
 
         <div class="card">
           <div class="card-head">
-            <h2>Live Published Movies (Supabase)</h2>
+            <h2 id="publishedCountHeading">Live Published Movies (Supabase)</h2>
             <button class="btn-ghost" onclick="loadPublishedTitles()">↻ Refresh</button>
+          </div>
+          <div class="row" style="margin-bottom:10px">
+            <input id="publishedFilterInput" placeholder="Filter published movies (Gujarati, Bollywood, title...)" oninput="renderPublishedTitles()" />
           </div>
           <div id="publishedList" class="catalog-list">
             <div style="font-size:12.5px;color:var(--muted)">Loading published titles...</div>
@@ -347,6 +353,7 @@
   <script>
     let isSeries = false;
     let selectedTmdbId = null;
+    let selectedTmdbTitle = '';
     let selectedOrigLang = 'en';
     let selectedRating = 8.2;
     let selectedRuntime = 130;
@@ -357,6 +364,7 @@
     let currentSourceType = 'r2_hls';
     let isSignedIn = false;
     let isPublishing = false;
+    let allPublishedRows = [];
 
     const ADMIN_SQL = `grant usage on schema public to anon, authenticated;\ngrant select on public.titles, public.seasons, public.episodes, public.video_sources to anon, authenticated;\ngrant select, insert, update, delete on public.watch_progress, public.watchlist, public.release_alerts to authenticated;\n\ndrop policy if exists "Authenticated admins can write titles" on public.titles;\ncreate policy "Authenticated admins can write titles" on public.titles for all to authenticated using (true) with check (true);\n\ndrop policy if exists "Authenticated admins can write video_sources" on public.video_sources;\ncreate policy "Authenticated admins can write video_sources" on public.video_sources for all to authenticated using (true) with check (true);\n\ngrant insert, update, delete on public.titles, public.video_sources to authenticated;`;
 
@@ -478,6 +486,7 @@
           document.querySelectorAll('.tmdb-card').forEach(c => c.classList.remove('selected'));
           div.classList.add('selected');
           selectedTmdbId = m.id;
+          selectedTmdbTitle = title;
           selectedOrigLang = (m.original_language || 'en').toLowerCase();
           selectedRating = Number(m.vote_average || 8.0).toFixed(1);
           selectedRuntime = m.runtime || (isSeries ? 45 : 130);
@@ -571,12 +580,16 @@
             return;
           }
           if (!url) return;
+          // Clear previous movie's TMDB selection so switching Gcore videos never overwrites the prior title.
+          selectedTmdbId = null;
+          selectedTmdbTitle = '';
+          selectedTagline = '';
+          selectedGenres = [];
+          selectedTrailerKey = '';
           setSourceType('r2_hls', document.querySelector('[data-src="r2_hls"]'));
           document.getElementById('streamUrl').value = url;
-          if (!document.getElementById('titleInput').value && cleaned) {
+          if (cleaned) {
             document.getElementById('titleInput').value = cleaned;
-          }
-          if (cleaned && !selectedTmdbId) {
             document.getElementById('tmdbQuery').value = cleaned;
             searchTmdb();
           }
@@ -585,34 +598,39 @@
       });
     }
 
-    async function loadTmdbDetails(tmdbId) {
-      const wrap = document.getElementById('castPreviewWrap');
-      const strip = document.getElementById('castPreview');
-      wrap.style.display = 'block';
-      strip.innerHTML = '<div style="font-size:12px;color:var(--muted)">Loading real actors, photos & trailer...</div>';
-      try {
-        const res = await fetch(`/api/tmdb/details?id=${encodeURIComponent(tmdbId)}&type=${isSeries ? 'tv' : 'movie'}`);
-        const d = await res.json();
-        if (!res.ok) { wrap.style.display = 'none'; return; }
-        selectedRuntime = d.runtime || selectedRuntime;
-        selectedTagline = d.tagline || '';
-        selectedGenres = d.genres || [];
-        selectedTrailerKey = d.trailer_yt_key || '';
-        const cast = d.cast || [];
-        if (!cast.length) {
-          strip.innerHTML = '<div style="font-size:12px;color:var(--muted)">No TMDB cast listed yet.</div>';
-          return;
-        }
-        strip.innerHTML = '';
-        cast.forEach(c => {
-          const el = document.createElement('div');
-          el.className = 'cast-card';
-          const img = c.profile_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="54" height="54"><rect width="54" height="54" fill="%231f2937"/></svg>';
-          el.innerHTML = `<img src="${img}" alt="" /><div class="cname">${c.name}</div><div class="crole">${c.character}</div>`;
-          strip.appendChild(el);
-        });
-      } catch (_) {
-        wrap.style.display = 'none';
+    function onManualTitleEdit() {
+      const currentVal = document.getElementById('titleInput').value.trim();
+      if (selectedTmdbId && selectedTmdbTitle && currentVal.toLowerCase() !== selectedTmdbTitle.toLowerCase()) {
+        selectedTmdbId = null;
+        selectedTmdbTitle = '';
+      }
+    }
+
+    function resetPublishForm(keepMsg = false) {
+      selectedTmdbId = null;
+      selectedTmdbTitle = '';
+      selectedRating = 8.2;
+      selectedRuntime = isSeries ? 45 : 130;
+      selectedTagline = '';
+      selectedGenres = [];
+      selectedTrailerKey = '';
+      document.getElementById('tmdbQuery').value = '';
+      document.getElementById('tmdbResults').innerHTML = '';
+      document.getElementById('castPreviewWrap').style.display = 'none';
+      document.getElementById('castPreview').innerHTML = '';
+      document.getElementById('titleInput').value = '';
+      document.getElementById('overviewInput').value = '';
+      document.getElementById('posterInput').value = '';
+      document.getElementById('backdropInput').value = '';
+      document.getElementById('streamUrl').value = '';
+      document.getElementById('hindiDubUrl').value = '';
+      document.getElementById('youtubeId').value = '';
+      document.getElementById('releaseDateInput').value = todayIso();
+      updateReleaseBadge();
+      if (!keepMsg) {
+        const msg = document.getElementById('publishMsg');
+        msg.className = 'msg';
+        msg.textContent = '';
       }
     }
 
@@ -704,7 +722,8 @@
         const data = await res.json();
         if (data.ok) {
           msg.className = 'msg ok';
-          msg.textContent = `Published "${title}" live to Supabase & CineAura app!`;
+          msg.textContent = `Published "${title}" live to Supabase & CineAura app! Form cleared for next movie.`;
+          resetPublishForm(true);
           loadPublishedTitles();
         } else {
           msg.className = 'msg err';
@@ -728,9 +747,27 @@
       const box = document.getElementById('publishedList');
       const res = await fetch('/api/supabase/titles');
       const data = await res.json();
-      const rows = data.titles || (Array.isArray(data) ? data : []);
+      allPublishedRows = data.titles || (Array.isArray(data) ? data : []);
+      document.getElementById('publishedCountHeading').textContent =
+        `Live Published Movies (${allPublishedRows.length})`;
+      renderPublishedTitles();
+    }
+
+    function renderPublishedTitles() {
+      const box = document.getElementById('publishedList');
+      const q = (document.getElementById('publishedFilterInput')?.value || '').trim().toLowerCase();
+      const rows = q
+        ? allPublishedRows.filter(r =>
+            (r.title || '').toLowerCase().includes(q) ||
+            (r.category || '').toLowerCase().includes(q) ||
+            (r.status || '').toLowerCase().includes(q)
+          )
+        : allPublishedRows;
+
       if (!rows.length) {
-        box.innerHTML = '<div style="font-size:12.5px;color:var(--muted)">No Supabase movies published yet. Note: make sure you ran supabase/schema.sql once!</div>';
+        box.innerHTML = allPublishedRows.length
+          ? '<div style="font-size:12.5px;color:var(--muted)">No matching movies in filter.</div>'
+          : '<div style="font-size:12.5px;color:var(--muted)">No Supabase movies published yet. Note: make sure you ran supabase/schema.sql once!</div>';
         return;
       }
       box.innerHTML = '';
@@ -738,47 +775,17 @@
         const div = document.createElement('div');
         div.className = 'cat-row';
         const srcCount = (r.video_sources || []).length;
+        const safeTitle = (r.title || 'this movie').replace(/'/g, "\\'");
         div.innerHTML = `
           <img src="${r.poster_url || ''}" alt="" />
           <div class="info">
             <h4>${r.title}</h4>
             <p>${(r.category || '').toUpperCase()} • ${(r.status || '').toUpperCase()} • ${(r.release_at || '').slice(0, 10)} • ${srcCount} stream(s)</p>
           </div>
-          <button class="btn-danger" onclick="deleteTitle('${r.id}')">Delete</button>
+          <button class="btn-danger" onclick="deleteTitle('${r.id}', '${safeTitle}')">Delete</button>
         `;
         box.appendChild(div);
       });
-    }
-
-    async function loadTmdbDetails(tmdbId) {
-      const wrap = document.getElementById('castPreviewWrap');
-      const strip = document.getElementById('castPreview');
-      wrap.style.display = 'block';
-      strip.innerHTML = '<div style="font-size:12px;color:var(--muted)">Loading real actors, photos & trailer...</div>';
-      try {
-        const res = await fetch(`/api/tmdb/details?id=${encodeURIComponent(tmdbId)}&type=${isSeries ? 'tv' : 'movie'}`);
-        const d = await res.json();
-        if (!res.ok) { wrap.style.display = 'none'; return; }
-        selectedRuntime = d.runtime || selectedRuntime;
-        selectedTagline = d.tagline || '';
-        selectedGenres = d.genres || [];
-        selectedTrailerKey = d.trailer_yt_key || '';
-        const cast = d.cast || [];
-        if (!cast.length) {
-          strip.innerHTML = '<div style="font-size:12px;color:var(--muted)">No TMDB cast listed yet.</div>';
-          return;
-        }
-        strip.innerHTML = '';
-        cast.forEach(c => {
-          const el = document.createElement('div');
-          el.className = 'cast-card';
-          const img = c.profile_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="54" height="54"><rect width="54" height="54" fill="%231f2937"/></svg>';
-          el.innerHTML = `<img src="${img}" alt="" /><div class="cname">${c.name}</div><div class="crole">${c.character}</div>`;
-          strip.appendChild(el);
-        });
-      } catch (_) {
-        wrap.style.display = 'none';
-      }
     }
 
     async function loadTopRequests() {
@@ -814,7 +821,10 @@
       window.scrollTo({top: 0, behavior: 'smooth'});
     }
 
-    async function deleteTitle(id) {
+    async function deleteTitle(id, title = '') {
+      if (title && !confirm(`Delete "${title}" permanently from Supabase & CineAura?`)) {
+        return;
+      }
       await fetch('/api/supabase/delete', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({id})
