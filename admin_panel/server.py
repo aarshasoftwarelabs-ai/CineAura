@@ -29,16 +29,17 @@ _VIDEO_EXTS = (".mp4", ".mkv", ".mov", ".webm", ".m4v")
 
 def _default_media_dir():
     home = os.path.expanduser("~")
-    videos = os.path.join(home, "Videos")
     desktop = os.path.join(home, "Desktop")
-    for folder in (videos, desktop):
+    videos = os.path.join(home, "Videos")
+    for folder in (desktop, videos):
         if os.path.isdir(folder):
             try:
-                if any(os.path.splitext(fn)[1].lower() in _VIDEO_EXTS for fn in os.listdir(folder)):
-                    return folder
+                for fn in os.listdir(folder):
+                    if os.path.splitext(fn)[1].lower() in _VIDEO_EXTS:
+                        return folder
             except OSError:
                 pass
-    return videos if os.path.isdir(videos) else desktop
+    return desktop if os.path.isdir(desktop) else videos
 
 
 _LOCAL_MEDIA_STATE = {
@@ -63,21 +64,79 @@ def find_cloudflared_exe():
     return None
 
 
+def _drain_proc_async(proc):
+    def _drain():
+        try:
+            if proc.stdout:
+                for _ in proc.stdout:
+                    pass
+        except Exception:
+            pass
+    threading.Thread(target=_drain, daemon=True).start()
+
+
 def start_free_tunnel():
     global _TUNNEL_PROC
     with _TUNNEL_LOCK:
         if _TUNNEL_PROC and _TUNNEL_PROC.poll() is None and _LOCAL_MEDIA_STATE.get("tunnel_url"):
             return True, _LOCAL_MEDIA_STATE["tunnel_url"]
-        exe = find_cloudflared_exe()
-        if not exe:
-            return False, "cloudflared not found on this PC"
         if _TUNNEL_PROC and _TUNNEL_PROC.poll() is None:
             try:
                 _TUNNEL_PROC.terminate()
             except Exception:
                 pass
-        _TUNNEL_PROC = subprocess.Popen(
-            [exe, "tunnel", "--url", f"http://127.0.0.1:{PORT}", "--no-autoupdate"],
+
+        # Primary: instant zero-lag localhost.run SSH TLS tunnel (works reliably across Jio/Indian ISPs).
+        ssh_exe = shutil.which("ssh")
+        if ssh_exe:
+            proc = subprocess.Popen(
+                [
+                    ssh_exe,
+                    "-T",
+                    "-o", "StrictHostKeyChecking=no",
+                    "-o", "ServerAliveInterval=30",
+                    "-o", "ConnectTimeout=8",
+                    "-R", f"80:127.0.0.1:{PORT}",
+                    "nokey@localhost.run",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            found_url = None
+            deadline = time.time() + 15.0
+            while time.time() < deadline and proc.poll() is None:
+                line = proc.stdout.readline()
+                if not line:
+                    continue
+                m = re.search(r"https://[a-z0-9.-]+\.lhr\.life", line, re.IGNORECASE)
+                if m:
+                    cand = m.group(0).rstrip("/")
+                    try:
+                        with urllib.request.urlopen(f"{cand}/health", timeout=6) as r:
+                            if r.status < 400:
+                                found_url = cand
+                                break
+                    except Exception:
+                        pass
+            if found_url:
+                _TUNNEL_PROC = proc
+                _LOCAL_MEDIA_STATE["tunnel_url"] = found_url
+                _drain_proc_async(proc)
+                return True, found_url
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+        # Fallback: Cloudflare quick tunnel over HTTP/2 IPv4.
+        exe = find_cloudflared_exe()
+        if not exe:
+            return False, "Neither OpenSSH nor cloudflared was available to create a tunnel"
+        proc = subprocess.Popen(
+            [exe, "tunnel", "--protocol", "http2", "--edge-ip-version", "4", "--url", f"http://127.0.0.1:{PORT}", "--no-autoupdate"],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -85,26 +144,29 @@ def start_free_tunnel():
             errors="replace",
         )
         found_url = None
-        deadline = time.time() + 16.0
-        while time.time() < deadline and _TUNNEL_PROC.poll() is None:
-            line = _TUNNEL_PROC.stdout.readline()
+        registered = False
+        deadline = time.time() + 20.0
+        while time.time() < deadline and proc.poll() is None:
+            line = proc.stdout.readline()
             if not line:
                 continue
-            m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line, re.IGNORECASE)
+            m = re.search(r"https://[a-z0-9.-]+\.trycloudflare\.com", line, re.IGNORECASE)
             if m:
                 found_url = m.group(0).rstrip("/")
-                _LOCAL_MEDIA_STATE["tunnel_url"] = found_url
+            if "Registered tunnel connection" in line:
+                registered = True
+            if found_url and registered:
                 break
-        if found_url:
-            def _drain():
-                try:
-                    for _ in _TUNNEL_PROC.stdout:
-                        pass
-                except Exception:
-                    pass
-            threading.Thread(target=_drain, daemon=True).start()
+        if found_url and registered:
+            _TUNNEL_PROC = proc
+            _LOCAL_MEDIA_STATE["tunnel_url"] = found_url
+            _drain_proc_async(proc)
             return True, found_url
-        return False, "Timed out waiting for trycloudflare.com URL"
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+        return False, "Tunnel did not connect in time. Paste a Cloudflare R2 URL instead!"
 
 ENV_KEYS = (
     "TMDB_API_KEY",
@@ -731,7 +793,7 @@ class AdminHandler(BaseHTTPRequestHandler):
                     "dir": media_dir,
                     "tunnelUrl": _LOCAL_MEDIA_STATE.get("tunnel_url", ""),
                     "tunnelRunning": tunnel_running,
-                    "cloudflaredInstalled": bool(find_cloudflared_exe()),
+                    "cloudflaredInstalled": bool(shutil.which("ssh") or find_cloudflared_exe()),
                     "files": files,
                 },
             )

@@ -484,7 +484,7 @@
       }
     }
 
-    async function searchTmdb() {
+    async function searchTmdb(autoPickFirst = false) {
       const q = document.getElementById('tmdbQuery').value.trim();
       if (!q) return;
       const box = document.getElementById('tmdbResults');
@@ -501,13 +501,13 @@
         return;
       }
       box.innerHTML = '';
-      hits.forEach(m => {
+      hits.forEach((m, idx) => {
         const div = document.createElement('div');
         div.className = 'tmdb-card';
         const poster = m.poster_path ? `https://image.tmdb.org/t/p/w342${m.poster_path}` : '';
         const title = m.title || m.name || 'Untitled';
         div.innerHTML = `<img src="${poster}" alt="" /><div class="tname">${title}</div>`;
-        div.onclick = () => {
+        const applyHit = () => {
           document.querySelectorAll('.tmdb-card').forEach(c => c.classList.remove('selected'));
           div.classList.add('selected');
           selectedTmdbId = m.id;
@@ -539,7 +539,9 @@
           clearMismatchedStreamForTitle(title);
           loadTmdbDetails(m.id);
         };
+        div.onclick = applyHit;
         box.appendChild(div);
+        if (autoPickFirst && idx === 0) applyHit();
       });
     }
 
@@ -1002,12 +1004,14 @@
         st.textContent = `Tunnel LIVE: ${data.tunnelUrl}`;
       } else {
         const curTunnel = document.getElementById('localTunnelUrl').value.trim();
-        if (!curTunnel) {
-          st.style.color = 'var(--gold)';
-          st.textContent = data.cloudflaredInstalled
-            ? 'Tunnel Stopped — Click "▶ Start Free Tunnel" above before publishing!'
-            : 'Paste Cloudflare R2 URL above.';
+        if (curTunnel.includes('trycloudflare.com') || curTunnel.includes('lhr.life')) {
+          document.getElementById('localTunnelUrl').value = '';
+          localStorage.removeItem('ca_tunnel_url');
         }
+        st.style.color = 'var(--gold)';
+        st.textContent = data.cloudflaredInstalled
+          ? 'Tunnel Stopped — Click "▶ Start Free Tunnel" above first!'
+          : 'Paste Cloudflare R2 URL above.';
       }
       const files = data.files || [];
       if (!files.length) {
@@ -1020,8 +1024,12 @@
         el.className = 'gcore-item ready';
         const gb = (f.sizeMb / 1024).toFixed(2);
         el.innerHTML = `<div class="title">${f.name}</div><div class="meta">${gb} GB • Click for Direct 1080p/4K</div>`;
-        el.onclick = () => {
-          const base = (document.getElementById('localTunnelUrl').value || window.location.origin).trim().replace(/\/+$/, '');
+        el.onclick = async () => {
+          let base = (document.getElementById('localTunnelUrl').value || '').trim().replace(/\/+$/, '');
+          if (!base) {
+            await startFreeTunnel();
+            base = (document.getElementById('localTunnelUrl').value || window.location.origin).trim().replace(/\/+$/, '');
+          }
           const url = `${base}/media/${f.relPath.split('/').map(encodeURIComponent).join('/')}`;
           setSourceType('r2_mp4', document.querySelector('[data-src="r2_mp4"]'));
           document.getElementById('streamUrl').value = url;
@@ -1029,9 +1037,18 @@
           const cleanBase = stripTrailingYear(cleaned);
           const alreadyMatches = selectedTmdbId && selectedTmdbTitle && titlesRoughlyMatch(selectedTmdbTitle, cleaned);
           if (!alreadyMatches && (cleanBase || cleaned)) {
+            selectedTmdbId = null;
+            selectedTmdbTitle = '';
+            selectedTagline = '';
+            selectedGenres = [];
+            selectedTrailerKey = '';
+            explicitReleaseDate = false;
+            document.getElementById('overviewInput').value = '';
+            document.getElementById('posterInput').value = '';
+            document.getElementById('backdropInput').value = '';
             document.getElementById('titleInput').value = cleanBase || cleaned;
             document.getElementById('tmdbQuery').value = cleaned;
-            searchTmdb();
+            await searchTmdb(true);
           }
         };
         list.appendChild(el);
