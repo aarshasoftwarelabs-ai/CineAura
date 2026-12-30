@@ -330,21 +330,35 @@ def _s3_list_objects(endpoint, bucket, access_key, secret_key, region="auto", pu
     )
 
     url = f"{ep}/{urllib.parse.quote(bucket, safe='')}?{canonical_qs}"
-    req = urllib.request.Request(
-        url,
-        method="GET",
-        headers={
-            "x-amz-date": amz_date,
-            "x-amz-content-sha256": payload_hash,
-            "Authorization": auth_header,
-        },
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        xml_bytes = resp.read()
+    xml_bytes = None
+    last_err = None
+    for _ in range(2):
+        req = urllib.request.Request(
+            url,
+            method="GET",
+            headers={
+                "User-Agent": "CineAuraStudio/1.0",
+                "Connection": "close",
+                "x-amz-date": amz_date,
+                "x-amz-content-sha256": payload_hash,
+                "Authorization": auth_header,
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                xml_bytes = resp.read()
+                break
+        except urllib.error.HTTPError:
+            raise
+        except Exception as e:
+            last_err = e
+            time.sleep(0.3)
+    if xml_bytes is None:
+        raise last_err
 
     root = ET.fromstring(xml_bytes)
     pub_base = (public_base_url or "").strip().rstrip("/")
-    allowed_exts = _VIDEO_EXTS | {".m3u8"}
+    allowed_exts = set(_VIDEO_EXTS) | {".m3u8"}
     items = []
     for elem in root.iter():
         if elem.tag.split("}")[-1] != "Contents":
