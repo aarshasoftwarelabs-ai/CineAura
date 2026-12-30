@@ -1,11 +1,13 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:movie_app/app.dart';
 import 'package:movie_app/core/services/catalog_service.dart';
+import 'package:movie_app/core/services/device_controls_service.dart';
 import 'package:movie_app/core/services/gcore_streaming_service.dart';
 import 'package:movie_app/core/services/preferences_service.dart';
 import 'package:movie_app/core/services/vault_crypto_service.dart';
+import 'package:movie_app/features/player/custom_video_player_screen.dart';
 import 'package:movie_app/models/media_title.dart';
 import 'package:movie_app/widgets/vip_drop_radar_banner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -440,4 +442,88 @@ void main() {
     expect(gujItems.length, equals(26));
     expect(gujItems.first.id, equals('sb_guj_0'));
   });
+
+  testWidgets(
+    'DeviceControlsService syncs native brightness/volume and CustomVideoPlayerScreen switches screen adjust modes',
+    (WidgetTester tester) async {
+      final calls = <String>[];
+      double mockBrightness = 0.42;
+      double mockVolume = 0.65;
+      const channel = MethodChannel('cineaura/device_controls');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (MethodCall call) async {
+          calls.add(call.method);
+          switch (call.method) {
+            case 'getBrightness':
+              return mockBrightness;
+            case 'setBrightness':
+              mockBrightness =
+                  (call.arguments as Map)['value'] as double;
+              return true;
+            case 'getVolume':
+              return mockVolume;
+            case 'setVolume':
+              mockVolume = (call.arguments as Map)['value'] as double;
+              return true;
+            case 'resetBrightness':
+            case 'setCutoutMode':
+              return true;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+
+      expect(await DeviceControlsService.getBrightness(), closeTo(0.42, 0.01));
+      await DeviceControlsService.setBrightness(0.9);
+      expect(mockBrightness, closeTo(0.9, 0.01));
+      await DeviceControlsService.setVolume(0.5);
+      expect(mockVolume, closeTo(0.5, 0.01));
+
+      final dummyTitle = MediaTitle(
+        id: 'test_player_1',
+        title: 'PLAYER SCREEN TEST',
+        tagline: '',
+        overview: '',
+        category: MediaCategory.hollywood,
+        languageLabel: 'Hindi Dubbed • English',
+        releaseYear: 2026,
+        rating: 8.5,
+        runtimeMinutes: 120,
+        posterUrl: '',
+        backdropUrl: '',
+        ambientColor: const Color(0xFF8B5CF6),
+        genres: const ['Action'],
+        streamUrl: '',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(home: CustomVideoPlayerScreen(title: dummyTitle)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(calls, contains('setCutoutMode'));
+      expect(calls, contains('getBrightness'));
+      expect(calls, contains('getVolume'));
+
+      expect(find.text('Screen: Fit'), findsOneWidget);
+      await tester.tap(find.text('Screen: Fit'));
+      await tester.pump(const Duration(milliseconds: 150));
+
+      for (final mode in VideoFitMode.values) {
+        expect(find.text(mode.label), findsOneWidget);
+      }
+
+      await tester.tap(find.text('Fill'));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(find.text('Screen: Fill'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(calls, contains('resetBrightness'));
+    },
+  );
 }
