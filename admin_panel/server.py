@@ -28,18 +28,7 @@ _VIDEO_EXTS = (".mp4", ".mkv", ".mov", ".webm", ".m4v")
 
 
 def _default_media_dir():
-    home = os.path.expanduser("~")
-    desktop = os.path.join(home, "Desktop")
-    videos = os.path.join(home, "Videos")
-    for folder in (desktop, videos):
-        if os.path.isdir(folder):
-            try:
-                for fn in os.listdir(folder):
-                    if os.path.splitext(fn)[1].lower() in _VIDEO_EXTS:
-                        return folder
-            except OSError:
-                pass
-    return desktop if os.path.isdir(desktop) else videos
+    return os.path.join(os.path.expanduser("~"), "Videos")
 
 
 _LOCAL_MEDIA_STATE = {
