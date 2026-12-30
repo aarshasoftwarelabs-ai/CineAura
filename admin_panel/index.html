@@ -875,6 +875,16 @@
       const uploadedParts = [];
       const startedAt = Date.now();
       let bytesDone = 0;
+      let finished = false;
+      const onBeforeUnload = () => {
+        if (!finished && navigator.sendBeacon) {
+          navigator.sendBeacon(
+            '/api/r2/multipart/abort',
+            new Blob([JSON.stringify({key, uploadId})], {type: 'application/json'})
+          );
+        }
+      };
+      window.addEventListener('beforeunload', onBeforeUnload);
 
       try {
         for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
@@ -929,6 +939,7 @@
         if (!compRes.ok || !compData.ok) {
           throw new Error(compData.error || 'Could not finalize upload');
         }
+        finished = true;
         return compData.publicUrl || publicUrl;
       } catch (err) {
         fetch('/api/r2/multipart/abort', {
@@ -937,6 +948,8 @@
           body: JSON.stringify({key, uploadId})
         }).catch(() => {});
         throw err;
+      } finally {
+        window.removeEventListener('beforeunload', onBeforeUnload);
       }
     }
 

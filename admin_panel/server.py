@@ -415,6 +415,7 @@ def _s3_put_cors(endpoint, bucket, access_key, secret_key, region="auto"):
 
 def _s3_multipart_start(endpoint, bucket, object_key, content_type, access_key, secret_key, region="auto", public_base_url=""):
     clean_key = object_key.lstrip("/")
+    _s3_abort_stale_uploads(endpoint, bucket, access_key, secret_key, region=region, target_key=clean_key)
     ep, req_path, hdrs = _s3_sign_v4(
         "POST",
         endpoint,
@@ -507,6 +508,42 @@ def _s3_multipart_abort(endpoint, bucket, object_key, upload_id, access_key, sec
         _s3_ipv4_request("DELETE", ep, req_path, hdrs, timeout=15, retries=2)
     except Exception:
         pass
+
+
+def _s3_abort_stale_uploads(endpoint, bucket, access_key, secret_key, region="auto", target_key=None):
+    try:
+        ep, req_path, hdrs = _s3_sign_v4(
+            "GET",
+            endpoint,
+            bucket,
+            query_pairs=[("uploads", "")],
+            access_key=access_key,
+            secret_key=secret_key,
+            region=region,
+        )
+        status, _, body = _s3_ipv4_request("GET", ep, req_path, hdrs, timeout=15, retries=2)
+        if status >= 400 or not body:
+            return 0
+        root = ET.fromstring(body)
+        aborted = 0
+        for elem in root.iter():
+            if elem.tag.split("}")[-1] != "Upload":
+                continue
+            k = uid = ""
+            for ch in elem:
+                tag = ch.tag.split("}")[-1]
+                if tag == "Key" and ch.text:
+                    k = ch.text
+                elif tag == "UploadId" and ch.text:
+                    uid = ch.text
+            if not (k and uid):
+                continue
+            if target_key is None or k == target_key:
+                _s3_multipart_abort(endpoint, bucket, k, uid, access_key, secret_key, region=region)
+                aborted += 1
+        return aborted
+    except Exception:
+        return 0
 
 
 def _s3_delete_object(endpoint, bucket, object_key, access_key, secret_key, region="auto"):
