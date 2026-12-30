@@ -166,12 +166,12 @@
       <div class="brand">
         <div class="logo">CA</div>
         <div>
-          <h1>CineAura Studio — Direct 1080p / 4K Publisher</h1>
-          <p>Stream Original MP4 / MKV Directly via Free Live Tunnel or Cloudflare R2 (Zero 360p Compression)</p>
+          <h1>CineAura Studio — 24×7 Cloud 1080p / 4K Publisher</h1>
+          <p>Cloudflare R2 &amp; Backblaze B2 Direct Streaming (Plays 24×7 Even When Laptop Is Off)</p>
         </div>
       </div>
       <div class="badges">
-        <span id="badgeTunnel" class="pill warn">Tunnel: Stopped</span>
+        <span id="badgeCloud" class="pill warn">24×7 Cloud: Paste URL</span>
         <span id="badgeTmdb" class="pill">TMDB: Checking...</span>
         <span id="badgeSb" class="pill">Supabase: Checking...</span>
       </div>
@@ -180,35 +180,105 @@
     <div class="grid">
       <!-- Left Main Clean Workflow -->
       <div>
-        <!-- Step 1: 1080p/4K Movie File + Free Live Tunnel -->
+        <!-- Step 1: 24x7 Cloud Movie Source -->
         <div class="card">
           <div class="card-head">
-            <h2>1. Select 1080p / 4K Movie File (PC Folder or Cloudflare R2)</h2>
-            <div class="row" style="gap:8px">
-              <button id="startTunnelBtn" class="btn-primary" style="padding:7px 12px;font-size:12px" onclick="startFreeTunnel()">▶ Start Free Tunnel</button>
-              <button class="btn-ghost" style="padding:7px 12px;font-size:12px" onclick="loadLocalMediaFiles()">↻ Scan Folder</button>
+            <h2>1. 24×7 Cloud Movie Link (Cloudflare R2 / Backblaze B2)</h2>
+            <div class="row" style="gap:6px">
+              <button class="btn-ghost" style="padding:6px 10px;font-size:11.5px" onclick="toggleR2Config()">⚙ R2 / B2 Bucket</button>
+              <button id="r2UploadBtn" class="btn-primary" style="padding:6px 11px;font-size:11.5px" onclick="triggerR2Upload()">⬆ Upload Movie to R2</button>
+              <button class="btn-ghost" style="padding:6px 10px;font-size:11.5px" onclick="loadR2Files()">↻ Load Bucket</button>
             </div>
           </div>
-          <div class="row wrap">
-            <div style="flex:1;min-width:190px">
-              <label style="margin-top:0">PC Movie Folder</label>
-              <input id="localMediaDir" placeholder="C:\Users\INET\Videos" />
-            </div>
-            <div style="flex:1;min-width:220px">
-              <label style="margin-top:0">Live Tunnel or Cloudflare R2 URL</label>
-              <input id="localTunnelUrl" placeholder="Click ▶ Start Free Tunnel or paste https://pub-xxx.r2.dev" />
-            </div>
-            <div style="align-self:flex-end">
-              <button class="btn-ghost" onclick="saveLocalMediaConfig()">Apply</button>
-            </div>
+          <input id="r2FileInput" type="file" accept=".mp4,.mkv,.mov,.webm,.m3u8" style="display:none" onchange="handleR2FileChosen(this)" />
+
+          <label style="margin-top:4px">Paste 24×7 Direct Video URL (https://pub-xxx.r2.dev/movie.mp4 or Backblaze B2 / .m3u8)</label>
+          <div class="row">
+            <input id="streamUrl" placeholder="https://pub-xxxxxxxxxxxx.r2.dev/Your.Movie.2026.1080p.mp4" oninput="onStreamUrlInput()" />
+            <button id="testStreamBtn" class="btn-ghost" onclick="testStreamUrl()">⚡ Test 24×7 Link</button>
           </div>
-          <div id="tunnelStatusLine" style="font-size:12px;color:var(--muted);margin-top:8px"></div>
-          <div id="localMediaList" class="media-grid">
-            <div style="font-size:12px;color:var(--muted)">Scanning PC movie folder...</div>
+          <div id="streamTestLine" style="font-size:12px;color:var(--muted);margin-top:6px">
+            Tip: Upload movie once to Cloudflare R2 (10 GB Free) &amp; paste its public URL above — plays 24×7 even when laptop is off.
           </div>
 
-          <label style="margin-top:14px">Direct 1080p / 4K Video URL (.mp4 / .mkv / .m3u8)</label>
-          <input id="streamUrl" placeholder="Auto-filled when you tap a movie above, or paste Cloudflare R2 / direct URL" />
+          <div id="r2UploadWrap" style="display:none;margin-top:10px;padding:10px;border-radius:10px;background:rgba(139,92,246,0.1);border:1px solid rgba(139,92,246,0.35)">
+            <div class="row" style="justify-content:space-between;font-size:12px">
+              <span id="r2UploadLabel" style="font-weight:700">Uploading directly to R2...</span>
+              <span id="r2UploadPct">0%</span>
+            </div>
+            <div style="height:6px;background:rgba(255,255,255,0.1);border-radius:999px;margin-top:6px;overflow:hidden">
+              <div id="r2UploadBar" style="height:100%;width:0%;background:linear-gradient(90deg,var(--accent),#10b981);transition:width .15s"></div>
+            </div>
+          </div>
+
+          <div id="r2ConfigPanel" style="display:none;margin-top:12px;padding:12px;border-radius:12px;background:#090b12;border:1px solid var(--border)">
+            <div class="row" style="justify-content:space-between;margin-bottom:6px">
+              <span style="font-size:12.5px;font-weight:700;color:var(--gold)">Connect Cloudflare R2 / Backblaze B2 Bucket (Optional for 1-Click List &amp; Upload)</span>
+            </div>
+            <div class="row wrap">
+              <div style="flex:1;min-width:210px">
+                <label style="margin-top:4px">Public Base URL (r2.dev or B2 Friendly URL)</label>
+                <input id="r2PublicBaseUrl" placeholder="https://pub-xxxxxxxxxxxx.r2.dev" />
+              </div>
+              <div style="flex:1;min-width:170px">
+                <label style="margin-top:4px">Bucket Name</label>
+                <input id="r2Bucket" placeholder="cineaura-movies" />
+              </div>
+            </div>
+            <div class="row wrap">
+              <div style="flex:2;min-width:220px">
+                <label>S3 Endpoint URL (From R2 / B2 API Keys)</label>
+                <input id="r2Endpoint" placeholder="https://&lt;account_id&gt;.r2.cloudflarestorage.com" />
+              </div>
+              <div style="flex:1;min-width:110px">
+                <label>Region</label>
+                <input id="r2Region" placeholder="auto" value="auto" />
+              </div>
+            </div>
+            <div class="row wrap">
+              <div style="flex:1;min-width:170px">
+                <label>Access Key ID</label>
+                <input id="r2AccessKeyId" placeholder="R2 / B2 Access Key ID" />
+              </div>
+              <div style="flex:1;min-width:170px">
+                <label>Secret Access Key</label>
+                <input id="r2SecretAccessKey" type="password" placeholder="Secret Key (saved securely in .r2.json)" />
+              </div>
+              <div style="align-self:flex-end">
+                <button class="btn-primary" onclick="saveR2Config()">Save Config</button>
+              </div>
+            </div>
+            <div id="r2ConfigMsg" style="font-size:11.5px;color:var(--muted);margin-top:6px">
+              For direct Chrome upload (`⬆ Upload Movie to R2`), enable CORS on your R2 bucket (`AllowedOrigins: *`, `AllowedMethods: GET, HEAD, PUT`, `AllowedHeaders: *`). Or upload directly on Cloudflare Dashboard &amp; paste URL above!
+            </div>
+          </div>
+
+          <div id="r2MediaList" class="media-grid"></div>
+
+          <details style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px">
+            <summary style="cursor:pointer;font-size:12px;color:var(--muted);font-weight:600">
+              💻 Optional: Local PC Folder Test Mode (Only works while laptop stays ON) — <span id="badgeTunnel" style="color:var(--gold)">Stopped</span>
+            </summary>
+            <div style="margin-top:10px">
+              <div class="row wrap">
+                <div style="flex:1;min-width:180px">
+                  <label style="margin-top:0">PC Movie Folder</label>
+                  <input id="localMediaDir" placeholder="C:\Users\INET\Videos" />
+                </div>
+                <div style="flex:1;min-width:200px">
+                  <label style="margin-top:0">Temporary Tunnel URL</label>
+                  <input id="localTunnelUrl" placeholder="Manual PC tunnel URL" />
+                </div>
+                <div style="align-self:flex-end;display:flex;gap:6px">
+                  <button class="btn-ghost" onclick="saveLocalMediaConfig()">Apply</button>
+                  <button id="startTunnelBtn" class="btn-ghost" onclick="startFreeTunnel()">▶ Start PC Tunnel</button>
+                  <button class="btn-ghost" onclick="loadLocalMediaFiles()">↻ Scan</button>
+                </div>
+              </div>
+              <div id="tunnelStatusLine" style="font-size:11.5px;color:var(--muted);margin-top:6px"></div>
+              <div id="localMediaList" class="media-grid"></div>
+            </div>
+          </details>
         </div>
 
         <!-- Step 2: TMDB Auto-Match -->
@@ -328,12 +398,12 @@
         </div>
 
         <div class="card">
-          <div class="card-head"><h2>Simple 4-Step 1080p/4K Upload Guide</h2></div>
+          <div class="card-head"><h2>24×7 Cloud Setup (Laptop Off Streaming)</h2></div>
           <ol style="padding-left:18px;font-size:12.5px;color:#d1d5db;line-height:1.7">
-            <li>Put your 1080p/4K <code>.mp4</code> or <code>.mkv</code> movies in <b>PC Movie Folder</b> (default: <code>Videos</code>), or host on Cloudflare R2.</li>
-            <li>Click <b>▶ Start Free Tunnel</b> until badge turns green <b>Tunnel: LIVE</b>.</li>
-            <li>Tap your movie card in <b>Step 1</b> — stream URL + TMDB poster/cast fill automatically!</li>
-            <li>Sign in once to Supabase, then tap <b>Publish Live to CineAura App</b>!</li>
+            <li>Upload your <code>.mp4</code> / <code>.mkv</code> once to <b>Cloudflare R2</b> (10 GB Free, $0 egress) or <b>Backblaze B2</b> (10 GB Free).</li>
+            <li>Paste its public URL (<code>https://pub-xxx.r2.dev/movie.mp4</code>) in <b>Step 1</b> — or save your R2 keys in <b>⚙ R2 / B2 Bucket</b> for 1-click upload &amp; listing.</li>
+            <li>Click <b>⚡ Test 24×7 Link</b> — TMDB poster, cast &amp; trailer auto-fill automatically!</li>
+            <li>Sign in once to Supabase, then click <b>Publish Live to CineAura App</b> — users stream 24×7 even when your laptop is OFF!</li>
           </ol>
         </div>
       </div>
@@ -413,6 +483,39 @@
       isSignedIn = Boolean(s.signedInEmail);
       sb.textContent = s.signedInEmail ? `Supabase: ${s.signedInEmail}` : (s.supabaseReady ? 'Supabase: Ready (Sign In)' : 'Supabase: Missing');
       sb.className = 'pill ' + (s.supabaseReady ? 'ok' : 'warn');
+
+      const cloudBadge = document.getElementById('badgeCloud');
+      if (s.r2BucketReady) {
+        cloudBadge.textContent = '☁️ 24×7 Bucket: Connected';
+        cloudBadge.className = 'pill ok';
+      } else if (s.r2Configured) {
+        cloudBadge.textContent = '☁️ 24×7 R2 URL Ready';
+        cloudBadge.className = 'pill ok';
+      } else {
+        cloudBadge.textContent = '24×7 Cloud: Paste URL';
+        cloudBadge.className = 'pill warn';
+      }
+
+      if (s.r2Config) {
+        if (s.r2Config.publicBaseUrl && !document.getElementById('r2PublicBaseUrl').value) {
+          document.getElementById('r2PublicBaseUrl').value = s.r2Config.publicBaseUrl;
+        }
+        if (s.r2Config.bucket && !document.getElementById('r2Bucket').value) {
+          document.getElementById('r2Bucket').value = s.r2Config.bucket;
+        }
+        if (s.r2Config.endpoint && !document.getElementById('r2Endpoint').value) {
+          document.getElementById('r2Endpoint').value = s.r2Config.endpoint;
+        }
+        if (s.r2Config.region && !document.getElementById('r2Region').value) {
+          document.getElementById('r2Region').value = s.r2Config.region;
+        }
+        if (s.r2Config.accessKeyId && !document.getElementById('r2AccessKeyId').value) {
+          document.getElementById('r2AccessKeyId').value = s.r2Config.accessKeyId;
+        }
+        if (s.r2Config.hasSecret) {
+          document.getElementById('r2SecretAccessKey').placeholder = 'Saved securely (leave blank to keep)';
+        }
+      }
 
       const savedEmail = localStorage.getItem('ca_sb_email');
       if (savedEmail && !document.getElementById('sbEmail').value) {
@@ -557,6 +660,247 @@
       }
     }
 
+    function toggleR2Config() {
+      const p = document.getElementById('r2ConfigPanel');
+      p.style.display = p.style.display === 'none' ? 'block' : 'none';
+    }
+
+    async function autoMatchFromFilenameOrUrl(nameOrUrl) {
+      let tail = (nameOrUrl || '').trim();
+      try {
+        if (/^https?:\/\//i.test(tail)) {
+          const u = new URL(tail);
+          tail = decodeURIComponent(u.pathname.split('/').pop() || '');
+        }
+      } catch (_) {
+        tail = decodeURIComponent(tail.split('?')[0].split('/').pop() || '');
+      }
+      const cleaned = cleanFilenameForSearch(tail);
+      const cleanBase = stripTrailingYear(cleaned);
+      const alreadyMatches = selectedTmdbId && selectedTmdbTitle && titlesRoughlyMatch(selectedTmdbTitle, cleaned);
+      if (!alreadyMatches && (cleanBase || cleaned)) {
+        selectedTmdbId = null;
+        selectedTmdbTitle = '';
+        selectedTagline = '';
+        selectedGenres = [];
+        selectedTrailerKey = '';
+        explicitReleaseDate = false;
+        document.getElementById('overviewInput').value = '';
+        document.getElementById('posterInput').value = '';
+        document.getElementById('backdropInput').value = '';
+        document.getElementById('titleInput').value = cleanBase || cleaned;
+        document.getElementById('tmdbQuery').value = cleaned;
+        await searchTmdb(true);
+      }
+    }
+
+    let _urlInputTimer = null;
+    function onStreamUrlInput() {
+      clearTimeout(_urlInputTimer);
+      const val = document.getElementById('streamUrl').value.trim();
+      const line = document.getElementById('streamTestLine');
+      if (!val) {
+        line.style.color = 'var(--muted)';
+        line.textContent = 'Tip: Upload movie once to Cloudflare R2 (10 GB Free) & paste its public URL above — plays 24×7 even when laptop is off.';
+        return;
+      }
+      _urlInputTimer = setTimeout(() => {
+        autoMatchFromFilenameOrUrl(val);
+      }, 450);
+    }
+
+    async function testStreamUrl() {
+      const url = document.getElementById('streamUrl').value.trim();
+      const line = document.getElementById('streamTestLine');
+      const btn = document.getElementById('testStreamBtn');
+      if (!url) {
+        line.style.color = '#fca5a5';
+        line.textContent = 'Paste a https:// Cloudflare R2 or Backblaze B2 URL first.';
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = 'Testing...';
+      line.style.color = 'var(--gold)';
+      line.textContent = 'Checking 24×7 stream availability & byte-range seek support...';
+      try {
+        const res = await fetch('/api/stream/test', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({url})
+        });
+        const data = await res.json();
+        if (data.ok) {
+          const parts = ['☁️ 24×7 Live'];
+          if (data.sizeLabel) parts.push(data.sizeLabel);
+          if (data.acceptRanges) parts.push('Fast Seek Ready');
+          if (data.contentType) parts.push(data.contentType);
+          line.style.color = '#6ee7b7';
+          line.textContent = parts.join(' • ');
+          await autoMatchFromFilenameOrUrl(url);
+        } else {
+          line.style.color = '#fca5a5';
+          line.textContent = `Check failed: ${data.error || 'URL unreachable'}`;
+        }
+      } catch (e) {
+        line.style.color = '#fca5a5';
+        line.textContent = `Test failed: ${e}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '⚡ Test 24×7 Link';
+      }
+    }
+
+    async function saveR2Config() {
+      const msg = document.getElementById('r2ConfigMsg');
+      msg.style.color = 'var(--gold)';
+      msg.textContent = 'Saving R2 / B2 configuration...';
+      const payload = {
+        publicBaseUrl: document.getElementById('r2PublicBaseUrl').value.trim(),
+        bucket: document.getElementById('r2Bucket').value.trim(),
+        endpoint: document.getElementById('r2Endpoint').value.trim(),
+        region: document.getElementById('r2Region').value.trim() || 'auto',
+        accessKeyId: document.getElementById('r2AccessKeyId').value.trim(),
+        secretAccessKey: document.getElementById('r2SecretAccessKey').value.trim(),
+      };
+      const res = await fetch('/api/r2/config', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (data.ok) {
+        document.getElementById('r2SecretAccessKey').value = '';
+        msg.style.color = '#6ee7b7';
+        msg.textContent = data.r2BucketReady
+          ? 'Saved securely to admin_panel/.r2.json! Loading cloud movies...'
+          : 'Public Base URL saved! Add S3 keys too if you want 1-click upload & file list.';
+        await loadStatus();
+        await loadR2Files();
+      } else {
+        msg.style.color = '#fca5a5';
+        msg.textContent = `Error: ${data.error || 'Save failed'}`;
+      }
+    }
+
+    async function loadR2Files() {
+      const box = document.getElementById('r2MediaList');
+      const res = await fetch('/api/r2/files');
+      const data = await res.json();
+      if (!data.configured) {
+        box.innerHTML = '';
+        return;
+      }
+      if (!res.ok || data.error) {
+        box.innerHTML = `<div style="font-size:12px;color:#fca5a5">${data.error || 'Could not load bucket objects'}</div>`;
+        return;
+      }
+      const files = data.files || [];
+      if (!files.length) {
+        box.innerHTML = `<div style="font-size:12px;color:var(--muted)">Bucket "${data.bucket}" connected (0 video files yet). Click <b>⬆ Upload Movie to R2</b> above!</div>`;
+        return;
+      }
+      box.innerHTML = '';
+      files.forEach(f => {
+        const el = document.createElement('div');
+        el.className = 'media-tile';
+        const gb = (f.sizeMb / 1024).toFixed(2);
+        const pubOk = Boolean(f.url);
+        el.innerHTML = `<div class="title">☁️ ${f.name}</div><div class="meta">${gb} GB • ${pubOk ? '24×7 Ready — Tap to Select' : 'Set Public Base URL in ⚙ R2 / B2 Bucket'}</div>`;
+        el.onclick = async () => {
+          document.querySelectorAll('.media-tile').forEach(t => t.classList.remove('selected'));
+          el.classList.add('selected');
+          if (!f.url) {
+            document.getElementById('r2ConfigPanel').style.display = 'block';
+            document.getElementById('streamTestLine').style.color = '#fca5a5';
+            document.getElementById('streamTestLine').textContent = 'Enter your Public Base URL (https://pub-xxx.r2.dev) in ⚙ R2 / B2 Bucket and Save Config.';
+            return;
+          }
+          document.getElementById('streamUrl').value = f.url;
+          document.getElementById('streamTestLine').style.color = '#6ee7b7';
+          document.getElementById('streamTestLine').textContent = `☁️ 24×7 Cloud Selected • ${gb} GB`;
+          await autoMatchFromFilenameOrUrl(f.name);
+        };
+        box.appendChild(el);
+      });
+    }
+
+    function triggerR2Upload() {
+      const inp = document.getElementById('r2FileInput');
+      inp.value = '';
+      inp.click();
+    }
+
+    async function handleR2FileChosen(inp) {
+      const file = inp.files && inp.files[0];
+      if (!file) return;
+      const line = document.getElementById('streamTestLine');
+      const wrap = document.getElementById('r2UploadWrap');
+      const lbl = document.getElementById('r2UploadLabel');
+      const pctEl = document.getElementById('r2UploadPct');
+      const bar = document.getElementById('r2UploadBar');
+      const btn = document.getElementById('r2UploadBtn');
+
+      btn.disabled = true;
+      line.style.color = 'var(--gold)';
+      line.textContent = `Preparing direct upload for "${file.name}"...`;
+
+      try {
+        const preRes = await fetch('/api/r2/presign', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({filename: file.name, contentType: file.type || 'video/mp4'})
+        });
+        const pre = await preRes.json();
+        if (!preRes.ok || !pre.ok || !pre.uploadUrl) {
+          document.getElementById('r2ConfigPanel').style.display = 'block';
+          line.style.color = '#fca5a5';
+          line.textContent = pre.error || 'Connect your R2 / B2 Bucket first!';
+          btn.disabled = false;
+          return;
+        }
+
+        wrap.style.display = 'block';
+        bar.style.width = '0%';
+        pctEl.textContent = '0%';
+        lbl.textContent = `Uploading "${file.name}" directly to Cloud Bucket...`;
+
+        await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('PUT', pre.uploadUrl, true);
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable) {
+              const pct = Math.round((ev.loaded / ev.total) * 100);
+              const mbDone = (ev.loaded / (1024 * 1024)).toFixed(0);
+              const mbTot = (ev.total / (1024 * 1024)).toFixed(0);
+              bar.style.width = `${pct}%`;
+              pctEl.textContent = `${pct}% (${mbDone}/${mbTot} MB)`;
+            }
+          };
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) resolve();
+            else reject(new Error(`Bucket PUT HTTP ${xhr.status}`));
+          };
+          xhr.onerror = () => reject(new Error('Network/CORS error — Check R2 Bucket CORS policy allows PUT from *'));
+          xhr.send(file);
+        });
+
+        bar.style.width = '100%';
+        pctEl.textContent = '100%';
+        lbl.textContent = `Uploaded "${file.name}" to 24×7 Cloud!`;
+        if (pre.publicUrl) {
+          document.getElementById('streamUrl').value = pre.publicUrl;
+          await testStreamUrl();
+        } else {
+          line.style.color = '#6ee7b7';
+          line.textContent = `Uploaded! Set Public Base URL in ⚙ R2 / B2 Bucket to auto-generate link.`;
+        }
+        await loadR2Files();
+      } catch (e) {
+        line.style.color = '#fca5a5';
+        line.textContent = `Upload failed: ${e.message || e}`;
+        wrap.style.display = 'none';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
     async function startFreeTunnel() {
       const btn = document.getElementById('startTunnelBtn');
       const st = document.getElementById('tunnelStatusLine');
@@ -616,19 +960,19 @@
       }
       if (data.tunnelRunning && data.tunnelUrl) {
         document.getElementById('localTunnelUrl').value = data.tunnelUrl;
-        badge.textContent = 'Tunnel: LIVE';
-        badge.className = 'pill ok';
+        badge.textContent = 'LIVE';
+        badge.style.color = '#6ee7b7';
         st.style.color = '#6ee7b7';
-        st.textContent = `Tunnel LIVE: ${data.tunnelUrl}`;
+        st.textContent = `PC Tunnel LIVE: ${data.tunnelUrl}`;
       } else {
         const curTunnel = document.getElementById('localTunnelUrl').value.trim();
         if (curTunnel.includes('trycloudflare.com') || curTunnel.includes('lhr.life')) {
           document.getElementById('localTunnelUrl').value = '';
         }
-        badge.textContent = 'Tunnel: Stopped';
-        badge.className = 'pill warn';
-        st.style.color = 'var(--gold)';
-        st.textContent = 'Click "▶ Start Free Tunnel" first, or paste a Cloudflare R2 URL.';
+        badge.textContent = 'Stopped';
+        badge.style.color = 'var(--gold)';
+        st.style.color = 'var(--muted)';
+        st.textContent = 'Only use PC Folder if you plan to keep this laptop powered ON 24×7. Use Cloudflare R2 above for true 24×7 streaming.';
       }
       const files = data.files || [];
       if (!files.length) {
@@ -862,9 +1206,15 @@
         const srcs = (r.video_sources || []).filter(s => (s.stream_url || '').trim().length > 0);
         const safeTitle = (r.title || 'this movie').replace(/'/g, "\\'");
         const safeId = String(r.id || '').replace(/'/g, "\\'");
-        const streamBadge = srcs.length
-          ? '<span style="color:#6ee7b7;font-weight:700">• 1080p/4K Ready</span>'
-          : '<span style="color:var(--muted)">• Metadata Only</span>';
+        const firstUrl = srcs.length ? (srcs[0].stream_url || '').toLowerCase() : '';
+        let streamBadge = '<span style="color:var(--muted)">• Metadata Only</span>';
+        if (firstUrl.includes('lhr.life') || firstUrl.includes('trycloudflare.com')) {
+          streamBadge = '<span style="color:var(--gold);font-weight:700">• ⚠️ Temp PC Link</span>';
+        } else if (firstUrl.includes('gvideo.io') || firstUrl.includes('gcore')) {
+          streamBadge = '<span style="color:var(--gold);font-weight:700">• Gcore</span>';
+        } else if (srcs.length) {
+          streamBadge = '<span style="color:#6ee7b7;font-weight:700">• ☁️ 24×7 Cloud 1080p/4K</span>';
+        }
         div.innerHTML = `
           <img src="${r.poster_url || ''}" alt="" />
           <div class="info">
@@ -925,6 +1275,7 @@
     async function initDashboard() {
       const unlocked = await loadStatus();
       if (unlocked) {
+        loadR2Files();
         loadLocalMediaFiles();
         loadPublishedTitles();
       }

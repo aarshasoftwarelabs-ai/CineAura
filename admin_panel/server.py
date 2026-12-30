@@ -1,4 +1,5 @@
 import concurrent.futures
+import datetime
 import hashlib
 import hmac
 import http.client
@@ -14,6 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -24,6 +26,7 @@ HOST = os.environ.get("HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.
 
 _DOH_IP_CACHE = None
 _SESSION_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".session.json")
+_R2_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".r2.json")
 _AUTH_SESSION = {"access_token": None, "refresh_token": None, "email": None}
 
 
@@ -189,8 +192,34 @@ ENV_KEYS = (
     "SUPABASE_ANON_KEY",
     "GCORE_API_KEY",
     "R2_PUBLIC_BASE_URL",
+    "R2_ENDPOINT",
+    "R2_BUCKET",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "R2_REGION",
     "ADMIN_PANEL_PASSWORD",
 )
+
+
+def _load_r2_config():
+    if os.path.isfile(_R2_FILE):
+        try:
+            with open(_R2_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+        except Exception:
+            pass
+    return {}
+
+
+def _save_r2_config(cfg):
+    try:
+        with open(_R2_FILE, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2)
+        return True
+    except Exception:
+        return False
 
 
 def load_env():
@@ -210,11 +239,187 @@ def load_env():
                 pass
 
     merged = dict(file_env)
+    r2_cfg = _load_r2_config()
+    for k in ENV_KEYS:
+        val = (r2_cfg.get(k) or "").strip() if isinstance(r2_cfg.get(k), str) else ""
+        if val:
+            merged[k] = val
     for k in ENV_KEYS:
         val = (os.environ.get(k) or "").strip()
         if val:
             merged[k] = val
     return merged
+
+
+def _normalize_r2_endpoint(endpoint, bucket=""):
+    ep = (endpoint or "").strip().rstrip("/")
+    if not ep:
+        return ""
+    if not ep.startswith(("http://", "https://")):
+        ep = "https://" + ep
+    parsed = urllib.parse.urlparse(ep)
+    path = parsed.path.rstrip("/")
+    if bucket and path.endswith("/" + bucket):
+        path = path[: -(len(bucket) + 1)]
+    return urllib.parse.urlunparse((parsed.scheme, parsed.netloc, path.rstrip("/"), "", "", ""))
+
+
+def _r2_region_from_endpoint(endpoint, explicit=""):
+    reg = (explicit or "").strip()
+    if reg:
+        return reg
+    host = urllib.parse.urlparse(endpoint or "").netloc.lower()
+    m = re.match(r"^s3\.([a-z0-9-]+)\.backblazeb2\.com$", host)
+    if m:
+        return m.group(1)
+    return "auto"
+
+
+def _aws_uri_encode(val, encode_slash=True):
+    safe = "-_.~" if encode_slash else "-_.~/"
+    return urllib.parse.quote(val, safe=safe)
+
+
+def _sigv4_sign_key(secret_key, date_stamp, region, service="s3"):
+    def _h(key, msg):
+        return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).digest()
+
+    k_date = _h(("AWS4" + secret_key).encode("utf-8"), date_stamp)
+    k_region = _h(k_date, region)
+    k_service = _h(k_region, service)
+    return _h(k_service, "aws4_request")
+
+
+def _s3_list_objects(endpoint, bucket, access_key, secret_key, region="auto", public_base_url=""):
+    ep = _normalize_r2_endpoint(endpoint, bucket)
+    parsed = urllib.parse.urlparse(ep)
+    if not parsed.netloc or not bucket:
+        raise ValueError("Invalid R2/B2 Endpoint or Bucket name")
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+    date_stamp = now.strftime("%Y%m%d")
+    payload_hash = hashlib.sha256(b"").hexdigest()
+
+    base_path = parsed.path.rstrip("/")
+    canonical_uri = _aws_uri_encode(f"{base_path}/{bucket}", encode_slash=False)
+    query_params = sorted([("list-type", "2"), ("max-keys", "500")])
+    canonical_qs = "&".join(f"{_aws_uri_encode(k)}={_aws_uri_encode(v)}" for k, v in query_params)
+    canonical_headers = (
+        f"host:{parsed.netloc}\n"
+        f"x-amz-content-sha256:{payload_hash}\n"
+        f"x-amz-date:{amz_date}\n"
+    )
+    signed_headers = "host;x-amz-content-sha256;x-amz-date"
+    canonical_req = (
+        f"GET\n{canonical_uri}\n{canonical_qs}\n"
+        f"{canonical_headers}\n{signed_headers}\n{payload_hash}"
+    )
+    scope = f"{date_stamp}/{region}/s3/aws4_request"
+    string_to_sign = (
+        f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n"
+        f"{hashlib.sha256(canonical_req.encode('utf-8')).hexdigest()}"
+    )
+    sig_key = _sigv4_sign_key(secret_key, date_stamp, region, "s3")
+    signature = hmac.new(sig_key, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+    auth_header = (
+        f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, "
+        f"SignedHeaders={signed_headers}, Signature={signature}"
+    )
+
+    url = f"{ep}/{urllib.parse.quote(bucket, safe='')}?{canonical_qs}"
+    req = urllib.request.Request(
+        url,
+        method="GET",
+        headers={
+            "x-amz-date": amz_date,
+            "x-amz-content-sha256": payload_hash,
+            "Authorization": auth_header,
+        },
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        xml_bytes = resp.read()
+
+    root = ET.fromstring(xml_bytes)
+    pub_base = (public_base_url or "").strip().rstrip("/")
+    allowed_exts = _VIDEO_EXTS | {".m3u8"}
+    items = []
+    for elem in root.iter():
+        if elem.tag.split("}")[-1] != "Contents":
+            continue
+        key = ""
+        size = 0
+        last_mod = ""
+        for child in elem:
+            tag = child.tag.split("}")[-1]
+            if tag == "Key" and child.text:
+                key = child.text
+            elif tag == "Size" and child.text:
+                try:
+                    size = int(child.text)
+                except ValueError:
+                    size = 0
+            elif tag == "LastModified" and child.text:
+                last_mod = child.text
+        if not key or key.endswith("/"):
+            continue
+        if os.path.splitext(key)[1].lower() not in allowed_exts:
+            continue
+        encoded_key = _aws_uri_encode(key, encode_slash=False).lstrip("/")
+        file_url = f"{pub_base}/{encoded_key}" if pub_base else ""
+        items.append(
+            {
+                "key": key,
+                "name": os.path.basename(key),
+                "sizeMb": round(size / (1024 * 1024)),
+                "lastModified": last_mod,
+                "url": file_url,
+            }
+        )
+    items.sort(key=lambda x: x.get("lastModified") or "", reverse=True)
+    return items
+
+
+def _s3_presign_put(endpoint, bucket, object_key, access_key, secret_key, region="auto", expires=3600, public_base_url=""):
+    ep = _normalize_r2_endpoint(endpoint, bucket)
+    parsed = urllib.parse.urlparse(ep)
+    if not parsed.netloc or not bucket or not object_key:
+        raise ValueError("Invalid endpoint, bucket, or object key")
+
+    clean_key = object_key.lstrip("/")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+    date_stamp = now.strftime("%Y%m%d")
+    scope = f"{date_stamp}/{region}/s3/aws4_request"
+
+    base_path = parsed.path.rstrip("/")
+    canonical_uri = _aws_uri_encode(f"{base_path}/{bucket}/{clean_key}", encode_slash=False)
+    query_params = sorted(
+        [
+            ("X-Amz-Algorithm", "AWS4-HMAC-SHA256"),
+            ("X-Amz-Credential", f"{access_key}/{scope}"),
+            ("X-Amz-Date", amz_date),
+            ("X-Amz-Expires", str(expires)),
+            ("X-Amz-SignedHeaders", "host"),
+        ]
+    )
+    canonical_qs = "&".join(f"{_aws_uri_encode(k)}={_aws_uri_encode(v)}" for k, v in query_params)
+    canonical_headers = f"host:{parsed.netloc}\n"
+    canonical_req = (
+        f"PUT\n{canonical_uri}\n{canonical_qs}\n"
+        f"{canonical_headers}\nhost\nUNSIGNED-PAYLOAD"
+    )
+    string_to_sign = (
+        f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n"
+        f"{hashlib.sha256(canonical_req.encode('utf-8')).hexdigest()}"
+    )
+    sig_key = _sigv4_sign_key(secret_key, date_stamp, region, "s3")
+    signature = hmac.new(sig_key, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    upload_url = f"{ep}/{_aws_uri_encode(bucket)}/{_aws_uri_encode(clean_key, encode_slash=False)}?{canonical_qs}&X-Amz-Signature={signature}"
+    pub_base = (public_base_url or "").strip().rstrip("/")
+    public_url = f"{pub_base}/{_aws_uri_encode(clean_key, encode_slash=False)}" if pub_base else ""
+    return upload_url, clean_key, public_url
 
 
 def _panel_cookie_token(password, env):
@@ -502,9 +707,65 @@ def verify_stream_url_live(url):
             if method == "GET":
                 continue
             if "11001" in last_err or "getaddrinfo" in last_err:
-                return False, "Tunnel URL unreachable (cloudflared stopped?). Click 'Start Free Tunnel' first!"
+                return False, "Stream URL host not reachable (check Cloudflare R2 URL or internet connection)."
             return False, last_err
     return False, last_err
+
+
+def probe_stream_url_live(url):
+    parsed = urllib.parse.urlparse((url or "").strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return {"ok": False, "error": "Enter a valid https:// movie link first."}
+    ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36"
+    last_err = "Unreachable"
+    for method, extra_headers in (("GET", {"Range": "bytes=0-512"}), ("HEAD", {})):
+        req = urllib.request.Request(
+            url,
+            method=method,
+            headers={"User-Agent": ua, **extra_headers},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                ct = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if "text/html" in ct:
+                    return {
+                        "ok": False,
+                        "statusCode": resp.status,
+                        "contentType": ct,
+                        "error": "URL returned a web page (HTML), not a direct MP4/MKV/M3U8 file. Use your R2 pub-xxx.r2.dev direct file URL!",
+                    }
+                total_bytes = None
+                cr = resp.headers.get("Content-Range") or ""
+                m_cr = re.search(r"/(\d+)$", cr.strip())
+                if m_cr:
+                    total_bytes = int(m_cr.group(1))
+                elif method == "HEAD" and (resp.headers.get("Content-Length") or "").isdigit():
+                    total_bytes = int(resp.headers["Content-Length"])
+                size_label = ""
+                if total_bytes and total_bytes > 0:
+                    if total_bytes >= 1024 * 1024 * 1024:
+                        size_label = f"{total_bytes / (1024 ** 3):.2f} GB"
+                    else:
+                        size_label = f"{round(total_bytes / (1024 ** 2))} MB"
+                return {
+                    "ok": True,
+                    "statusCode": resp.status,
+                    "contentType": ct or "video",
+                    "acceptRanges": (resp.headers.get("Accept-Ranges") or "").lower() == "bytes" or resp.status == 206,
+                    "sizeBytes": total_bytes,
+                    "sizeLabel": size_label,
+                }
+        except urllib.error.HTTPError as e:
+            last_err = f"HTTP {e.code}"
+            if method == "GET":
+                continue
+            return {"ok": False, "statusCode": e.code, "error": last_err}
+        except Exception as e:
+            last_err = str(e)
+            if method == "GET":
+                continue
+            return {"ok": False, "error": last_err}
+    return {"ok": False, "error": last_err}
 
 
 def _refresh_supabase_session(sb_url, sb_key):
@@ -733,15 +994,36 @@ class AdminHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/status":
             unlocked = self._is_panel_unlocked(env)
+            r2_pub = (env.get("R2_PUBLIC_BASE_URL") or "").strip()
+            r2_ep = (env.get("R2_ENDPOINT") or "").strip()
+            r2_bucket = (env.get("R2_BUCKET") or "").strip()
+            r2_ak = (env.get("R2_ACCESS_KEY_ID") or "").strip()
+            r2_sk = (env.get("R2_SECRET_ACCESS_KEY") or "").strip()
+            r2_reg = _r2_region_from_endpoint(r2_ep, env.get("R2_REGION") or "")
+            r2_bucket_ready = bool(r2_ep and r2_bucket and r2_ak and r2_sk)
             self._send_json(
                 200,
                 {
                     "panelLocked": not unlocked,
                     "tmdbReady": bool(env.get("TMDB_API_KEY") or env.get("TMDB_READ_TOKEN")),
                     "gcoreReady": bool(env.get("GCORE_API_KEY")),
+                    "r2Configured": bool(r2_pub or r2_bucket_ready),
+                    "r2BucketReady": r2_bucket_ready,
+                    "r2PublicBaseUrl": r2_pub if unlocked else "",
+                    "r2Config": (
+                        {
+                            "publicBaseUrl": r2_pub,
+                            "endpoint": r2_ep,
+                            "bucket": r2_bucket,
+                            "region": r2_reg,
+                            "accessKeyId": r2_ak,
+                            "hasSecret": bool(r2_sk),
+                        }
+                        if unlocked
+                        else {}
+                    ),
                     "supabaseReady": bool(env.get("SUPABASE_URL") and env.get("SUPABASE_ANON_KEY")),
                     "supabaseUrl": env.get("SUPABASE_URL", "") if unlocked else "",
-                    "r2PublicBaseUrl": env.get("R2_PUBLIC_BASE_URL", "") if unlocked else "",
                     "signedInEmail": _AUTH_SESSION.get("email") if unlocked else None,
                 },
             )
@@ -938,6 +1220,49 @@ class AdminHandler(BaseHTTPRequestHandler):
                     "files": files,
                 },
             )
+            return
+
+        if parsed.path == "/api/r2/files":
+            ep = (env.get("R2_ENDPOINT") or "").strip()
+            bucket = (env.get("R2_BUCKET") or "").strip()
+            ak = (env.get("R2_ACCESS_KEY_ID") or "").strip()
+            sk = (env.get("R2_SECRET_ACCESS_KEY") or "").strip()
+            pub = (env.get("R2_PUBLIC_BASE_URL") or "").strip()
+            reg = _r2_region_from_endpoint(ep, env.get("R2_REGION") or "")
+            if not (ep and bucket and ak and sk):
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "configured": False,
+                        "publicBaseUrl": pub,
+                        "files": [],
+                    },
+                )
+                return
+            try:
+                files = _s3_list_objects(ep, bucket, ak, sk, region=reg, public_base_url=pub)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "configured": True,
+                        "bucket": bucket,
+                        "publicBaseUrl": pub,
+                        "files": files,
+                    },
+                )
+            except urllib.error.HTTPError as e:
+                err_txt = e.read().decode("utf-8", errors="replace")[:260]
+                self._send_json(
+                    502,
+                    {"ok": False, "configured": True, "error": f"Bucket HTTP {e.code}: {err_txt or e.reason}"},
+                )
+            except Exception as e:
+                self._send_json(
+                    502,
+                    {"ok": False, "configured": True, "error": f"Failed to load bucket: {e}"},
+                )
             return
 
         if parsed.path == "/api/supabase/requests":
@@ -1336,6 +1661,84 @@ class AdminHandler(BaseHTTPRequestHandler):
             self._send_json(200 if st < 400 else st, {"ok": st < 400, "detail": res})
             return
 
+        if parsed.path == "/api/r2/config":
+            existing = _load_r2_config()
+            pub = (body.get("publicBaseUrl") or "").strip().rstrip("/")
+            bucket = (body.get("bucket") or "").strip()
+            ep = _normalize_r2_endpoint(body.get("endpoint") or "", bucket)
+            reg = _r2_region_from_endpoint(ep, body.get("region") or "")
+            ak = (body.get("accessKeyId") or "").strip()
+            sk_raw = (body.get("secretAccessKey") or "").strip()
+            sk = sk_raw if sk_raw else (existing.get("R2_SECRET_ACCESS_KEY") or env.get("R2_SECRET_ACCESS_KEY") or "").strip()
+            new_cfg = {
+                "R2_PUBLIC_BASE_URL": pub,
+                "R2_ENDPOINT": ep,
+                "R2_BUCKET": bucket,
+                "R2_REGION": reg,
+                "R2_ACCESS_KEY_ID": ak,
+                "R2_SECRET_ACCESS_KEY": sk,
+            }
+            saved = _save_r2_config(new_cfg)
+            self._send_json(
+                200 if saved else 500,
+                {
+                    "ok": saved,
+                    "r2BucketReady": bool(ep and bucket and ak and sk),
+                    "publicBaseUrl": pub,
+                    "bucket": bucket,
+                    "endpoint": ep,
+                    "region": reg,
+                    "hasSecret": bool(sk),
+                    "error": None if saved else "Failed to write .r2.json",
+                },
+            )
+            return
+
+        if parsed.path == "/api/r2/presign":
+            ep = (env.get("R2_ENDPOINT") or "").strip()
+            bucket = (env.get("R2_BUCKET") or "").strip()
+            ak = (env.get("R2_ACCESS_KEY_ID") or "").strip()
+            sk = (env.get("R2_SECRET_ACCESS_KEY") or "").strip()
+            pub = (env.get("R2_PUBLIC_BASE_URL") or "").strip()
+            reg = _r2_region_from_endpoint(ep, env.get("R2_REGION") or "")
+            if not (ep and bucket and ak and sk):
+                self._send_json(400, {"ok": False, "error": "Save your R2 / B2 S3 Endpoint, Bucket, Access Key & Secret Key first."})
+                return
+            filename = (body.get("filename") or "").strip()
+            safe_name = os.path.basename(filename).strip()
+            if not safe_name:
+                self._send_json(400, {"ok": False, "error": "Missing filename"})
+                return
+            try:
+                upload_url, key, public_url = _s3_presign_put(
+                    ep,
+                    bucket,
+                    safe_name,
+                    ak,
+                    sk,
+                    region=reg,
+                    expires=3600,
+                    public_base_url=pub,
+                )
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "uploadUrl": upload_url,
+                        "key": key,
+                        "publicUrl": public_url,
+                    },
+                )
+            except Exception as e:
+                self._send_json(400, {"ok": False, "error": str(e)})
+            return
+
+        if parsed.path == "/api/stream/test":
+            test_url = (body.get("url") or "").strip()
+            result = probe_stream_url_live(test_url)
+            self._send_json(200 if result.get("ok") else 400, result)
+            return
+
         self._send_json(404, {"error": "Not found"})
 
     def _stream_video_file(self, file_path, ext, head_only=False):
@@ -1436,8 +1839,6 @@ def _tunnel_watchdog_loop():
 
 
 if __name__ == "__main__":
-    if not os.environ.get("PORT"):
-        threading.Thread(target=_tunnel_watchdog_loop, daemon=True).start()
     server = ThreadingHTTPServer((HOST, PORT), AdminHandler)
     print(f"CineAura Browser Admin Panel running at http://{HOST}:{PORT}")
     server.serve_forever()
