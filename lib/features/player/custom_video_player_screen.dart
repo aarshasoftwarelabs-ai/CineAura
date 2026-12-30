@@ -280,6 +280,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
       final player = Player(
         configuration: const PlayerConfiguration(
           bufferSize: 64 * 1024 * 1024,
+          logLevel: MPVLogLevel.warn,
         ),
       );
       final platform = player.platform;
@@ -288,7 +289,26 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
         await platform.setProperty('scale', 'spline36');
         await platform.setProperty('cscale', 'spline36');
         await platform.setProperty('hls-bitrate', 'max');
+        await platform.setProperty('tls-verify', 'no');
+        await platform.setProperty(
+          'user-agent',
+          'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
+        );
+        await platform.setProperty('network-timeout', '30');
+        await platform.setProperty(
+          'stream-lavf-o',
+          'reconnect=1,reconnect_streamed=1,reconnect_delay_max=5',
+        );
       }
+
+      String lastLogErr = '';
+      _subs.add(
+        player.stream.log.listen((log) {
+          if (log.level == 'error' || log.level == 'fatal') {
+            lastLogErr = log.text.trim();
+          }
+        }),
+      );
 
       final videoController = VideoController(
         player,
@@ -331,15 +351,25 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
         player.stream.error.listen((err) {
           if (!mounted || err.trim().isEmpty) return;
           setState(() {
+            final extra = lastLogErr.isNotEmpty ? ' ($lastLogErr)' : '';
             _error = err.contains('404') || err.contains('Source error')
                 ? 'Video source is still uploading or unavailable (404). Verify the stream URL is live.'
-                : 'Stream error: $err';
+                : 'Stream error: $err$extra';
             _initializing = false;
           });
         }),
       );
 
-      await player.open(Media(playbackUri.toString()), play: true);
+      await player.open(
+        Media(
+          playbackUri.toString(),
+          httpHeaders: const {
+            'User-Agent':
+                'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
+          },
+        ),
+        play: true,
+      );
       await player.setVolume(_volume <= 0.01 ? 0.0 : 100.0);
       await player.setRate(_playbackSpeed);
 

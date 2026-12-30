@@ -534,6 +534,8 @@ def http_json(url, method="GET", headers=None, payload=None):
 
 
 class AdminHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def log_message(self, format, *args):
         return
 
@@ -569,6 +571,31 @@ class AdminHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
         return json.loads(raw or "{}")
+
+    def do_HEAD(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/media/"):
+            rel_name = urllib.parse.unquote(parsed.path[len("/media/"):]).lstrip("/\\")
+            media_root = os.path.realpath(_LOCAL_MEDIA_STATE["dir"])
+            candidate = os.path.realpath(os.path.join(media_root, rel_name))
+            ext = os.path.splitext(candidate)[1].lower()
+            if (
+                not rel_name
+                or ext not in _VIDEO_EXTS
+                or os.path.commonpath([media_root, candidate]) != media_root
+                or not os.path.isfile(candidate)
+            ):
+                self._send_json(404, {"error": "Video file not found"})
+                return
+            self._stream_video_file(candidate, ext, head_only=True)
+            return
+        if parsed.path == "/health":
+            self._send_json(200, {"ok": True})
+            return
+        self.send_response(200)
+        self.send_header("Connection", "close")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -766,8 +793,23 @@ class AdminHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/local-media/list":
             media_dir = _LOCAL_MEDIA_STATE["dir"]
             files = []
+            skip_dirs = {
+                ".git", ".dart_tool", ".gradle", "build", "node_modules",
+                "android", "ios", "windows", "linux", "macos", "__pycache__",
+                "movie_app",
+            }
             if os.path.isdir(media_dir):
-                for root_walk, _, fnames in os.walk(media_dir):
+                for root_walk, dirnames, fnames in os.walk(media_dir):
+                    # Stay shallow (depth <= 1) and skip heavy project/build trees.
+                    rel_dir = os.path.relpath(root_walk, media_dir)
+                    depth = 0 if rel_dir == "." else rel_dir.count(os.sep) + 1
+                    if depth >= 1:
+                        dirnames[:] = []
+                    else:
+                        dirnames[:] = [
+                            d for d in dirnames
+                            if d not in skip_dirs and not d.startswith(".")
+                        ]
                     for fn in sorted(fnames):
                         if os.path.splitext(fn)[1].lower() not in _VIDEO_EXTS:
                             continue
@@ -821,7 +863,7 @@ class AdminHandler(BaseHTTPRequestHandler):
 
         self._send_json(404, {"error": "Not found"})
 
-    def _stream_video_file(self, file_path, ext):
+    def _stream_video_file(self, file_path, ext, head_only=False):
         mime = {
             ".mp4": "video/mp4",
             ".m4v": "video/mp4",
@@ -848,6 +890,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             if start >= file_size or start > end:
                 self.send_response(416)
                 self.send_header("Content-Range", f"bytes */{file_size}")
+                self.send_header("Connection", "close")
                 self.end_headers()
                 return
             status = 206
@@ -857,10 +900,14 @@ class AdminHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
         self.send_header("Content-Length", str(length))
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
         self.end_headers()
+        if head_only:
+            return
 
         try:
             with open(file_path, "rb") as f:
@@ -872,6 +919,7 @@ class AdminHandler(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
                     remaining -= len(chunk)
+                self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
@@ -1154,7 +1202,7 @@ class AdminHandler(BaseHTTPRequestHandler):
 
         self._send_json(404, {"error": "Not found"})
 
-    def _stream_video_file(self, file_path, ext):
+    def _stream_video_file(self, file_path, ext, head_only=False):
         mime = {
             ".mp4": "video/mp4",
             ".m4v": "video/mp4",
@@ -1181,6 +1229,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             if start >= file_size or start > end:
                 self.send_response(416)
                 self.send_header("Content-Range", f"bytes */{file_size}")
+                self.send_header("Connection", "close")
                 self.end_headers()
                 return
             status = 206
@@ -1190,10 +1239,14 @@ class AdminHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
         self.send_header("Content-Length", str(length))
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
         self.end_headers()
+        if head_only:
+            return
 
         try:
             with open(file_path, "rb") as f:
@@ -1205,6 +1258,7 @@ class AdminHandler(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
                     remaining -= len(chunk)
+                self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
