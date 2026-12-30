@@ -50,3 +50,4 @@ app.*.map.json
 # Local API keys (never commit)
 env.json
 assets/env.json
+admin_panel/.session.json

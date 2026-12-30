@@ -23,7 +23,32 @@ PORT = int(os.environ.get("PORT") or os.environ.get("CINEAURA_ADMIN_PORT", "8787
 HOST = os.environ.get("HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
 
 _DOH_IP_CACHE = None
+_SESSION_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".session.json")
 _AUTH_SESSION = {"access_token": None, "refresh_token": None, "email": None}
+
+
+def _load_auth_session():
+    if os.path.isfile(_SESSION_FILE):
+        try:
+            with open(_SESSION_FILE, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+                if isinstance(saved, dict):
+                    _AUTH_SESSION["access_token"] = saved.get("access_token")
+                    _AUTH_SESSION["refresh_token"] = saved.get("refresh_token")
+                    _AUTH_SESSION["email"] = saved.get("email")
+        except Exception:
+            pass
+
+
+def _save_auth_session():
+    try:
+        with open(_SESSION_FILE, "w", encoding="utf-8") as f:
+            json.dump(_AUTH_SESSION, f)
+    except Exception:
+        pass
+
+
+_load_auth_session()
 _VIDEO_EXTS = (".mp4", ".mkv", ".mov", ".webm", ".m4v")
 
 
@@ -496,11 +521,68 @@ def _refresh_supabase_session(sb_url, sb_key):
         _AUTH_SESSION["access_token"] = data["access_token"]
         if data.get("refresh_token"):
             _AUTH_SESSION["refresh_token"] = data["refresh_token"]
+        _save_auth_session()
         return True
     _AUTH_SESSION["access_token"] = None
     _AUTH_SESSION["refresh_token"] = None
     _AUTH_SESSION["email"] = None
+    _save_auth_session()
     return False
+
+
+def sync_tunnel_url_to_supabase(new_tunnel_url):
+    """Updates all Supabase /media/ video_sources rows to the live tunnel URL."""
+    base = (new_tunnel_url or "").strip().rstrip("/")
+    if not base:
+        return 0
+    env = load_env()
+    sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
+    sb_key = env.get("SUPABASE_ANON_KEY") or ""
+    if not sb_url or not sb_key:
+        return 0
+
+    if not _AUTH_SESSION.get("access_token") and _AUTH_SESSION.get("refresh_token"):
+        _refresh_supabase_session(sb_url, sb_key)
+
+    bearer = _AUTH_SESSION.get("access_token")
+    if not bearer and not sb_key.startswith("sb_publishable_"):
+        bearer = sb_key
+    if not bearer:
+        return 0
+
+    headers = {"apikey": sb_key, "Authorization": f"Bearer {bearer}"}
+    st, rows = http_json(
+        f"{sb_url}/rest/v1/video_sources?select=id,stream_url&stream_url=ilike.*%2Fmedia%2F*",
+        headers=headers,
+    )
+    if st == 401 and _refresh_supabase_session(sb_url, sb_key):
+        headers["Authorization"] = f"Bearer {_AUTH_SESSION['access_token']}"
+        st, rows = http_json(
+            f"{sb_url}/rest/v1/video_sources?select=id,stream_url&stream_url=ilike.*%2Fmedia%2F*",
+            headers=headers,
+        )
+    if st >= 400 or not isinstance(rows, list):
+        return 0
+
+    updated = 0
+    for row in rows:
+        sid = row.get("id")
+        old_url = (row.get("stream_url") or "").strip()
+        m = re.match(r"^https?://[^/]+(/media/.+)$", old_url)
+        if not sid or not m:
+            continue
+        new_url = base + m.group(1)
+        if new_url == old_url:
+            continue
+        pst, _ = http_json(
+            f"{sb_url}/rest/v1/video_sources?id=eq.{urllib.parse.quote(str(sid))}",
+            method="PATCH",
+            headers={**headers, "Prefer": "return=minimal"},
+            payload={"stream_url": new_url},
+        )
+        if pst < 400:
+            updated += 1
+    return updated
 
 
 def http_json(url, method="GET", headers=None, payload=None):
@@ -941,7 +1023,8 @@ class AdminHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/local-media/start-tunnel":
             ok, result = start_free_tunnel()
             if ok:
-                self._send_json(200, {"ok": True, "tunnelUrl": result})
+                synced = sync_tunnel_url_to_supabase(result)
+                self._send_json(200, {"ok": True, "tunnelUrl": result, "syncedCount": synced})
             else:
                 self._send_json(500, {"ok": False, "error": result})
             return
@@ -975,6 +1058,9 @@ class AdminHandler(BaseHTTPRequestHandler):
                 _AUTH_SESSION["access_token"] = data["access_token"]
                 _AUTH_SESSION["refresh_token"] = data.get("refresh_token")
                 _AUTH_SESSION["email"] = (data.get("user") or {}).get("email") or body.get("email")
+                _save_auth_session()
+                if _LOCAL_MEDIA_STATE.get("tunnel_url"):
+                    sync_tunnel_url_to_supabase(_LOCAL_MEDIA_STATE["tunnel_url"])
                 self._send_json(200, {"ok": True, "email": _AUTH_SESSION["email"]})
             else:
                 self._send_json(status, {"ok": False, "error": data})
@@ -1285,7 +1371,25 @@ class AdminHandler(BaseHTTPRequestHandler):
             pass
 
 
+def _tunnel_watchdog_loop():
+    last_synced = ""
+    while True:
+        try:
+            running = bool(_TUNNEL_PROC and _TUNNEL_PROC.poll() is None and _LOCAL_MEDIA_STATE.get("tunnel_url"))
+            if not running:
+                ok, url = start_free_tunnel()
+                if ok and url and url != last_synced:
+                    synced = sync_tunnel_url_to_supabase(url)
+                    last_synced = url
+                    print(f"[Tunnel] LIVE: {url} (auto-synced {synced} Supabase stream URLs)")
+        except Exception:
+            pass
+        time.sleep(25)
+
+
 if __name__ == "__main__":
+    if not os.environ.get("PORT"):
+        threading.Thread(target=_tunnel_watchdog_loop, daemon=True).start()
     server = ThreadingHTTPServer((HOST, PORT), AdminHandler)
     print(f"CineAura Browser Admin Panel running at http://{HOST}:{PORT}")
     server.serve_forever()

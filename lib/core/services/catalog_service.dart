@@ -2558,4 +2558,38 @@ class CatalogService {
       fileSizeMb: 420,
     ),
   ];
+
+  /// Fetches the latest live stream URL from Supabase for a `sb_*` title
+  /// so rotated tunnel URLs self-heal automatically during playback.
+  Future<String?> fetchFreshStreamUrl(
+    String titleId, {
+    String? episodeId,
+  }) async {
+    if (!AppConfig.hasSupabase || !titleId.startsWith('sb_')) return null;
+    try {
+      final client = Supabase.instance.client;
+      if (episodeId != null && episodeId.isNotEmpty) {
+        final rows = await client
+            .from('video_sources')
+            .select('stream_url')
+            .eq('episode_id', episodeId)
+            .limit(1);
+        for (final row in rows) {
+          final u = (row['stream_url'] as String? ?? '').trim();
+          if (u.isNotEmpty) return u;
+        }
+      }
+      final rawTitleId = titleId.substring(3);
+      final rows = await client
+          .from('video_sources')
+          .select('stream_url')
+          .eq('title_id', rawTitleId)
+          .limit(2);
+      for (final row in rows) {
+        final u = (row['stream_url'] as String? ?? '').trim();
+        if (u.isNotEmpty) return u;
+      }
+    } catch (_) {}
+    return null;
+  }
 }

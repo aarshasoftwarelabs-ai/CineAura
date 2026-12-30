@@ -175,6 +175,8 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
   Timer? _hideTimer;
   Timer? _bannerTimer;
   int _lastSavedProgressSec = -10;
+  bool _retriedFreshUrl = false;
+  String _activePlaybackUrl = '';
 
   @override
   void initState() {
@@ -276,6 +278,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
 
       await _clearSubscriptions();
       final prevPlayer = _player;
+      _activePlaybackUrl = playbackUri.toString();
 
       final player = Player(
         configuration: const PlayerConfiguration(
@@ -348,8 +351,24 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
         }),
       );
       _subs.add(
-        player.stream.error.listen((err) {
+        player.stream.error.listen((err) async {
           if (!mounted || err.trim().isEmpty) return;
+          if (!_retriedFreshUrl && widget.title.id.startsWith('sb_')) {
+            _retriedFreshUrl = true;
+            final fresh = await CatalogService.instance.fetchFreshStreamUrl(
+              widget.title.id,
+              episodeId: widget.episode?.id,
+            );
+            if (!mounted) return;
+            if (fresh != null &&
+                fresh.isNotEmpty &&
+                fresh != _activePlaybackUrl) {
+              setState(() => _initializing = true);
+              await _initPlayer(seekAt: _position, overrideStreamUrl: fresh);
+              return;
+            }
+          }
+          if (!mounted) return;
           setState(() {
             final extra = lastLogErr.isNotEmpty ? ' ($lastLogErr)' : '';
             _error = err.contains('404') || err.contains('Source error')
