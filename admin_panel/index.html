@@ -249,7 +249,7 @@
               </div>
             </div>
             <div id="r2ConfigMsg" style="font-size:11.5px;color:var(--muted);margin-top:6px">
-              For direct Chrome upload (`⬆ Upload Movie to R2`), enable CORS on your R2 bucket (`AllowedOrigins: *`, `AllowedMethods: GET, HEAD, PUT`, `AllowedHeaders: *`). Or upload directly on Cloudflare Dashboard &amp; paste URL above!
+              Enter your R2 Public URL (`https://pub-xxx.r2.dev`), Bucket (`cineaura-movies`), S3 Endpoint &amp; API Token. Saving automatically tries to enable CORS; if uploading from `127.0.0.1`, Studio also auto-streams files up to **5 GB** through local server even without R2 CORS!
             </div>
           </div>
 
@@ -771,7 +771,7 @@
         document.getElementById('r2SecretAccessKey').value = '';
         msg.style.color = '#6ee7b7';
         msg.textContent = data.r2BucketReady
-          ? 'Saved securely to admin_panel/.r2.json! Loading cloud movies...'
+          ? `Saved securely to admin_panel/.r2.json! ${data.corsEnabled ? 'CORS auto-enabled ✅' : 'Studio 5 GB uploader ready ✅'} Loading cloud movies...`
           : 'Public Base URL saved! Add S3 keys too if you want 1-click upload & file list.';
         await loadStatus();
         await loadR2Files();
@@ -829,6 +829,56 @@
       inp.click();
     }
 
+    function uploadViaServerProxy(file, lbl, pctEl, bar) {
+      return new Promise((resolve, reject) => {
+        const jobId = 'up_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+        lbl.textContent = `Uploading "${file.name}" via CineAura Stream Proxy (CORS-Free)...`;
+        bar.style.width = '1%';
+        pctEl.textContent = 'Starting...';
+
+        const poller = setInterval(async () => {
+          try {
+            const pr = await fetch(`/api/r2/upload-progress?id=${encodeURIComponent(jobId)}`);
+            if (!pr.ok) return;
+            const p = await pr.json();
+            if (p.total > 0) {
+              const pct = Math.min(99, Math.round((p.sent / p.total) * 100));
+              const mbDone = (p.sent / (1024 * 1024)).toFixed(0);
+              const mbTot = (p.total / (1024 * 1024)).toFixed(0);
+              bar.style.width = `${pct}%`;
+              pctEl.textContent = `${pct}% (${mbDone}/${mbTot} MB)`;
+            }
+          } catch (_) {}
+        }, 600);
+
+        const xhr = new XMLHttpRequest();
+        xhr.open(
+          'POST',
+          `/api/r2/upload?filename=${encodeURIComponent(file.name)}&jobId=${encodeURIComponent(jobId)}`,
+          true
+        );
+        xhr.setRequestHeader('Content-Type', file.type || 'video/mp4');
+        xhr.onload = () => {
+          clearInterval(poller);
+          try {
+            const res = JSON.parse(xhr.responseText || '{}');
+            if (xhr.status >= 200 && xhr.status < 300 && res.ok) {
+              resolve(res);
+            } else {
+              reject(new Error(res.error || `Proxy upload HTTP ${xhr.status}`));
+            }
+          } catch (e) {
+            reject(new Error(`Proxy upload HTTP ${xhr.status}`));
+          }
+        };
+        xhr.onerror = () => {
+          clearInterval(poller);
+          reject(new Error('Local server upload failed — check terminal is running.'));
+        };
+        xhr.send(file);
+      });
+    }
+
     async function handleR2FileChosen(inp) {
       const file = inp.files && inp.files[0];
       if (!file) return;
@@ -841,7 +891,7 @@
 
       btn.disabled = true;
       line.style.color = 'var(--gold)';
-      line.textContent = `Preparing direct upload for "${file.name}"...`;
+      line.textContent = `Preparing 24×7 cloud upload for "${file.name}"...`;
 
       try {
         const preRes = await fetch('/api/r2/presign', {
@@ -862,31 +912,48 @@
         pctEl.textContent = '0%';
         lbl.textContent = `Uploading "${file.name}" directly to Cloud Bucket...`;
 
-        await new Promise((resolve, reject) => {
-          const xhr = new XMLHttpRequest();
-          xhr.open('PUT', pre.uploadUrl, true);
-          xhr.upload.onprogress = (ev) => {
-            if (ev.lengthComputable) {
-              const pct = Math.round((ev.loaded / ev.total) * 100);
-              const mbDone = (ev.loaded / (1024 * 1024)).toFixed(0);
-              const mbTot = (ev.total / (1024 * 1024)).toFixed(0);
-              bar.style.width = `${pct}%`;
-              pctEl.textContent = `${pct}% (${mbDone}/${mbTot} MB)`;
-            }
-          };
-          xhr.onload = () => {
-            if (xhr.status >= 200 && xhr.status < 300) resolve();
-            else reject(new Error(`Bucket PUT HTTP ${xhr.status}`));
-          };
-          xhr.onerror = () => reject(new Error('Network/CORS error — Check R2 Bucket CORS policy allows PUT from *'));
-          xhr.send(file);
-        });
+        let finalPublicUrl = pre.publicUrl;
+        let corsBlocked = false;
+        try {
+          await new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('PUT', pre.uploadUrl, true);
+            xhr.upload.onprogress = (ev) => {
+              if (ev.lengthComputable) {
+                const pct = Math.round((ev.loaded / ev.total) * 100);
+                const mbDone = (ev.loaded / (1024 * 1024)).toFixed(0);
+                const mbTot = (ev.total / (1024 * 1024)).toFixed(0);
+                bar.style.width = `${pct}%`;
+                pctEl.textContent = `${pct}% (${mbDone}/${mbTot} MB)`;
+              }
+            };
+            xhr.onload = () => {
+              if (xhr.status >= 200 && xhr.status < 300) resolve();
+              else reject(new Error(`Bucket PUT HTTP ${xhr.status}`));
+            };
+            xhr.onerror = () => {
+              corsBlocked = true;
+              reject(new Error('CORS_BLOCKED'));
+            };
+            xhr.send(file);
+          });
+        } catch (directErr) {
+          const isLocal = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
+          if (corsBlocked && isLocal) {
+            const proxyRes = await uploadViaServerProxy(file, lbl, pctEl, bar);
+            finalPublicUrl = proxyRes.publicUrl || finalPublicUrl;
+          } else if (corsBlocked) {
+            throw new Error('Bucket CORS blocked direct browser PUT — set AllowedMethods: PUT, AllowedOrigins: * in R2 Settings.');
+          } else {
+            throw directErr;
+          }
+        }
 
         bar.style.width = '100%';
         pctEl.textContent = '100%';
         lbl.textContent = `Uploaded "${file.name}" to 24×7 Cloud!`;
-        if (pre.publicUrl) {
-          document.getElementById('streamUrl').value = pre.publicUrl;
+        if (finalPublicUrl) {
+          document.getElementById('streamUrl').value = finalPublicUrl;
           await testStreamUrl();
         } else {
           line.style.color = '#6ee7b7';

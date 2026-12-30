@@ -1,3 +1,4 @@
+import base64
 import concurrent.futures
 import datetime
 import hashlib
@@ -27,6 +28,7 @@ HOST = os.environ.get("HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.
 _DOH_IP_CACHE = None
 _SESSION_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".session.json")
 _R2_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".r2.json")
+_R2_UPLOAD_PROGRESS = {}
 _AUTH_SESSION = {"access_token": None, "refresh_token": None, "email": None}
 
 
@@ -420,6 +422,169 @@ def _s3_presign_put(endpoint, bucket, object_key, access_key, secret_key, region
     pub_base = (public_base_url or "").strip().rstrip("/")
     public_url = f"{pub_base}/{_aws_uri_encode(clean_key, encode_slash=False)}" if pub_base else ""
     return upload_url, clean_key, public_url
+
+
+def _s3_put_cors(endpoint, bucket, access_key, secret_key, region="auto"):
+    ep = _normalize_r2_endpoint(endpoint, bucket)
+    parsed = urllib.parse.urlparse(ep)
+    if not parsed.netloc or not bucket or not access_key or not secret_key:
+        return False, "Missing bucket credentials"
+    cors_xml = (
+        b'<CORSConfiguration><CORSRule>'
+        b'<AllowedOrigin>*</AllowedOrigin>'
+        b'<AllowedMethod>GET</AllowedMethod>'
+        b'<AllowedMethod>HEAD</AllowedMethod>'
+        b'<AllowedMethod>PUT</AllowedMethod>'
+        b'<AllowedHeader>*</AllowedHeader>'
+        b'<ExposeHeader>ETag</ExposeHeader>'
+        b'<MaxAgeSeconds>86400</MaxAgeSeconds>'
+        b'</CORSRule></CORSConfiguration>'
+    )
+    content_md5 = base64.b64encode(hashlib.md5(cors_xml).digest()).decode("ascii")
+    payload_hash = hashlib.sha256(cors_xml).hexdigest()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+    date_stamp = now.strftime("%Y%m%d")
+    scope = f"{date_stamp}/{region}/s3/aws4_request"
+
+    base_path = parsed.path.rstrip("/")
+    canonical_uri = _aws_uri_encode(f"{base_path}/{bucket}", encode_slash=False)
+    canonical_qs = "cors="
+    canonical_headers = (
+        f"content-md5:{content_md5}\n"
+        f"host:{parsed.netloc}\n"
+        f"x-amz-content-sha256:{payload_hash}\n"
+        f"x-amz-date:{amz_date}\n"
+    )
+    signed_headers = "content-md5;host;x-amz-content-sha256;x-amz-date"
+    canonical_req = (
+        f"PUT\n{canonical_uri}\n{canonical_qs}\n"
+        f"{canonical_headers}\n{signed_headers}\n{payload_hash}"
+    )
+    string_to_sign = (
+        f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n"
+        f"{hashlib.sha256(canonical_req.encode('utf-8')).hexdigest()}"
+    )
+    sig_key = _sigv4_sign_key(secret_key, date_stamp, region, "s3")
+    signature = hmac.new(sig_key, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+    auth_header = (
+        f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, "
+        f"SignedHeaders={signed_headers}, Signature={signature}"
+    )
+    url = f"{ep}/{_aws_uri_encode(bucket)}?cors"
+    req = urllib.request.Request(
+        url,
+        data=cors_xml,
+        method="PUT",
+        headers={
+            "Content-Type": "application/xml",
+            "Content-MD5": content_md5,
+            "x-amz-content-sha256": payload_hash,
+            "x-amz-date": amz_date,
+            "Authorization": auth_header,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            return resp.status < 300, "CORS enabled on bucket"
+    except urllib.error.HTTPError as e:
+        return False, f"HTTP {e.code}"
+    except Exception as e:
+        return False, str(e)
+
+
+def _s3_stream_put_from_rfile(
+    rfile,
+    total_bytes,
+    endpoint,
+    bucket,
+    object_key,
+    content_type,
+    access_key,
+    secret_key,
+    region="auto",
+    public_base_url="",
+    job_id="",
+):
+    ep = _normalize_r2_endpoint(endpoint, bucket)
+    parsed = urllib.parse.urlparse(ep)
+    if not parsed.netloc or not bucket or not object_key:
+        raise ValueError("Invalid endpoint, bucket, or object key")
+
+    clean_key = object_key.lstrip("/")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+    date_stamp = now.strftime("%Y%m%d")
+    scope = f"{date_stamp}/{region}/s3/aws4_request"
+
+    base_path = parsed.path.rstrip("/")
+    canonical_uri = _aws_uri_encode(f"{base_path}/{bucket}/{clean_key}", encode_slash=False)
+    canonical_headers = (
+        f"host:{parsed.netloc}\n"
+        f"x-amz-content-sha256:UNSIGNED-PAYLOAD\n"
+        f"x-amz-date:{amz_date}\n"
+    )
+    signed_headers = "host;x-amz-content-sha256;x-amz-date"
+    canonical_req = (
+        f"PUT\n{canonical_uri}\n\n"
+        f"{canonical_headers}\n{signed_headers}\nUNSIGNED-PAYLOAD"
+    )
+    string_to_sign = (
+        f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n"
+        f"{hashlib.sha256(canonical_req.encode('utf-8')).hexdigest()}"
+    )
+    sig_key = _sigv4_sign_key(secret_key, date_stamp, region, "s3")
+    signature = hmac.new(sig_key, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+    auth_header = (
+        f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, "
+        f"SignedHeaders={signed_headers}, Signature={signature}"
+    )
+
+    if parsed.scheme == "http":
+        conn = http.client.HTTPConnection(parsed.netloc, timeout=120)
+    else:
+        conn = http.client.HTTPSConnection(parsed.netloc, timeout=120)
+    try:
+        conn.putrequest("PUT", canonical_uri)
+        conn.putheader("Host", parsed.netloc)
+        conn.putheader("Content-Length", str(total_bytes))
+        conn.putheader("Content-Type", content_type or "application/octet-stream")
+        conn.putheader("x-amz-content-sha256", "UNSIGNED-PAYLOAD")
+        conn.putheader("x-amz-date", amz_date)
+        conn.putheader("Authorization", auth_header)
+        conn.endheaders()
+
+        remaining = total_bytes
+        sent = 0
+        if job_id:
+            _R2_UPLOAD_PROGRESS[job_id] = {"sent": 0, "total": total_bytes, "done": False, "error": None}
+        while remaining > 0:
+            chunk = rfile.read(min(262144, remaining))
+            if not chunk:
+                break
+            conn.send(chunk)
+            sent += len(chunk)
+            remaining -= len(chunk)
+            if job_id:
+                _R2_UPLOAD_PROGRESS[job_id] = {"sent": sent, "total": total_bytes, "done": False, "error": None}
+
+        resp = conn.getresponse()
+        resp_body = resp.read().decode("utf-8", errors="replace")[:300]
+        if resp.status >= 300:
+            err = f"Bucket HTTP {resp.status}: {resp_body or resp.reason}"
+            if job_id:
+                _R2_UPLOAD_PROGRESS[job_id] = {"sent": sent, "total": total_bytes, "done": True, "error": err}
+            return False, clean_key, "", err
+        pub_base = (public_base_url or "").strip().rstrip("/")
+        pub_url = f"{pub_base}/{_aws_uri_encode(clean_key, encode_slash=False)}" if pub_base else ""
+        if job_id:
+            _R2_UPLOAD_PROGRESS[job_id] = {"sent": total_bytes, "total": total_bytes, "done": True, "error": None}
+        return True, clean_key, pub_url, None
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
 
 
 def _panel_cookie_token(password, env):
@@ -1265,6 +1430,13 @@ class AdminHandler(BaseHTTPRequestHandler):
                 )
             return
 
+        if parsed.path == "/api/r2/upload-progress":
+            qs = urllib.parse.parse_qs(parsed.query)
+            job_id = (qs.get("id") or [""])[0].strip()
+            prog = _R2_UPLOAD_PROGRESS.get(job_id) or {"sent": 0, "total": 0, "done": False, "error": None}
+            self._send_json(200, prog)
+            return
+
         if parsed.path == "/api/supabase/requests":
             sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
             sb_key = env.get("SUPABASE_ANON_KEY") or ""
@@ -1350,6 +1522,52 @@ class AdminHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         env = load_env()
+
+        if parsed.path == "/api/r2/upload":
+            if not self._is_panel_unlocked(env):
+                self._send_json(401, {"ok": False, "error": "Panel locked. Unlock first."})
+                return
+            ep = (env.get("R2_ENDPOINT") or "").strip()
+            bucket = (env.get("R2_BUCKET") or "").strip()
+            ak = (env.get("R2_ACCESS_KEY_ID") or "").strip()
+            sk = (env.get("R2_SECRET_ACCESS_KEY") or "").strip()
+            pub = (env.get("R2_PUBLIC_BASE_URL") or "").strip()
+            reg = _r2_region_from_endpoint(ep, env.get("R2_REGION") or "")
+            if not (ep and bucket and ak and sk):
+                self._send_json(400, {"ok": False, "error": "Save your R2 / B2 Bucket credentials first."})
+                return
+            qs = urllib.parse.parse_qs(parsed.query)
+            safe_name = os.path.basename((qs.get("filename") or [""])[0]).strip()
+            job_id = (qs.get("jobId") or [""])[0].strip()
+            total_bytes = int(self.headers.get("Content-Length") or "0")
+            ct = (self.headers.get("Content-Type") or "application/octet-stream").strip()
+            if not safe_name or total_bytes <= 0:
+                self._send_json(400, {"ok": False, "error": "Missing filename or empty video file."})
+                return
+            try:
+                ok, key, public_url, err = _s3_stream_put_from_rfile(
+                    self.rfile,
+                    total_bytes,
+                    ep,
+                    bucket,
+                    safe_name,
+                    ct,
+                    ak,
+                    sk,
+                    region=reg,
+                    public_base_url=pub,
+                    job_id=job_id,
+                )
+                if ok:
+                    self._send_json(200, {"ok": True, "key": key, "publicUrl": public_url})
+                else:
+                    self._send_json(502, {"ok": False, "error": err})
+            except Exception as e:
+                if job_id:
+                    _R2_UPLOAD_PROGRESS[job_id] = {"sent": 0, "total": total_bytes, "done": True, "error": str(e)}
+                self._send_json(502, {"ok": False, "error": f"Stream upload failed: {e}"})
+            return
+
         body = self._read_json()
 
         if parsed.path == "/api/panel-login":
@@ -1687,11 +1905,16 @@ class AdminHandler(BaseHTTPRequestHandler):
                 "R2_SECRET_ACCESS_KEY": sk,
             }
             saved = _save_r2_config(new_cfg)
+            cors_ok, cors_msg = (False, "")
+            if saved and ep and bucket and ak and sk:
+                cors_ok, cors_msg = _s3_put_cors(ep, bucket, ak, sk, region=reg)
             self._send_json(
                 200 if saved else 500,
                 {
                     "ok": saved,
                     "r2BucketReady": bool(ep and bucket and ak and sk),
+                    "corsEnabled": cors_ok,
+                    "corsMessage": cors_msg,
                     "publicBaseUrl": pub,
                     "bucket": bucket,
                     "endpoint": ep,
