@@ -879,6 +879,90 @@
       });
     }
 
+    async function uploadMultipartResilient(file, lbl, pctEl, bar) {
+      const CHUNK_SIZE = 16 * 1024 * 1024; // 16 MB per resilient chunk (supports 2.5GB+ over WiFi/4G)
+      const totalParts = Math.ceil(file.size / CHUNK_SIZE);
+      lbl.textContent = `Starting resilient ${totalParts}-part cloud upload for "${file.name}"...`;
+
+      const startRes = await fetch('/api/r2/multipart/start', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({filename: file.name, contentType: file.type || 'video/mp4'})
+      });
+      const startData = await startRes.json();
+      if (!startRes.ok || !startData.ok || !startData.uploadId) {
+        throw new Error(startData.error || 'Could not start multipart upload');
+      }
+
+      const {uploadId, key, publicUrl} = startData;
+      const uploadedParts = [];
+      const startedAt = Date.now();
+      let bytesDone = 0;
+
+      try {
+        for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
+          const startByte = (partNumber - 1) * CHUNK_SIZE;
+          const endByte = Math.min(file.size, startByte + CHUNK_SIZE);
+          const blob = file.slice(startByte, endByte);
+
+          let partResult = null;
+          let lastErr = null;
+          for (let attempt = 1; attempt <= 4; attempt++) {
+            lbl.textContent = attempt > 1
+              ? `Retrying Part ${partNumber}/${totalParts} (attempt ${attempt}/4)...`
+              : `Uploading "${file.name}" — Part ${partNumber}/${totalParts}...`;
+            try {
+              const partRes = await fetch(
+                `/api/r2/multipart/part?key=${encodeURIComponent(key)}&uploadId=${encodeURIComponent(uploadId)}&partNumber=${partNumber}`,
+                {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: blob}
+              );
+              const pj = await partRes.json();
+              if (partRes.ok && pj.ok && pj.etag) {
+                partResult = pj;
+                break;
+              }
+              lastErr = new Error(pj.error || `Part ${partNumber} HTTP ${partRes.status}`);
+            } catch (e) {
+              lastErr = e;
+            }
+            await new Promise(r => setTimeout(r, 700 * attempt));
+          }
+          if (!partResult) {
+            throw lastErr || new Error(`Part ${partNumber} failed after retries`);
+          }
+
+          uploadedParts.push({partNumber, etag: partResult.etag});
+          bytesDone = endByte;
+          const pct = Math.min(99, Math.round((bytesDone / file.size) * 100));
+          const mbDone = (bytesDone / (1024 * 1024)).toFixed(0);
+          const mbTot = (file.size / (1024 * 1024)).toFixed(0);
+          const elapsedSec = Math.max(1, (Date.now() - startedAt) / 1000);
+          const speedMb = ((bytesDone / (1024 * 1024)) / elapsedSec).toFixed(1);
+          bar.style.width = `${pct}%`;
+          pctEl.textContent = `${pct}% (${mbDone}/${mbTot} MB • ${speedMb} MB/s)`;
+        }
+
+        lbl.textContent = `Finalizing "${file.name}" on Cloudflare R2...`;
+        const compRes = await fetch('/api/r2/multipart/complete', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({key, uploadId, parts: uploadedParts})
+        });
+        const compData = await compRes.json();
+        if (!compRes.ok || !compData.ok) {
+          throw new Error(compData.error || 'Could not finalize upload');
+        }
+        return compData.publicUrl || publicUrl;
+      } catch (err) {
+        fetch('/api/r2/multipart/abort', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({key, uploadId})
+        }).catch(() => {});
+        throw err;
+      }
+    }
+
     async function handleR2FileChosen(inp) {
       const file = inp.files && inp.files[0];
       if (!file) return;
@@ -894,58 +978,53 @@
       line.textContent = `Preparing 24×7 cloud upload for "${file.name}"...`;
 
       try {
-        const preRes = await fetch('/api/r2/presign', {
-          method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({filename: file.name, contentType: file.type || 'video/mp4'})
-        });
-        const pre = await preRes.json();
-        if (!preRes.ok || !pre.ok || !pre.uploadUrl) {
-          document.getElementById('r2ConfigPanel').style.display = 'block';
-          line.style.color = '#fca5a5';
-          line.textContent = pre.error || 'Connect your R2 / B2 Bucket first!';
-          btn.disabled = false;
-          return;
-        }
-
         wrap.style.display = 'block';
-        bar.style.width = '0%';
+        bar.style.width = '1%';
         pctEl.textContent = '0%';
-        lbl.textContent = `Uploading "${file.name}" directly to Cloud Bucket...`;
+        let finalPublicUrl = '';
 
-        let finalPublicUrl = pre.publicUrl;
-        let corsBlocked = false;
-        try {
-          await new Promise((resolve, reject) => {
-            const xhr = new XMLHttpRequest();
-            xhr.open('PUT', pre.uploadUrl, true);
-            xhr.upload.onprogress = (ev) => {
-              if (ev.lengthComputable) {
-                const pct = Math.round((ev.loaded / ev.total) * 100);
-                const mbDone = (ev.loaded / (1024 * 1024)).toFixed(0);
-                const mbTot = (ev.total / (1024 * 1024)).toFixed(0);
-                bar.style.width = `${pct}%`;
-                pctEl.textContent = `${pct}% (${mbDone}/${mbTot} MB)`;
-              }
-            };
-            xhr.onload = () => {
-              if (xhr.status >= 200 && xhr.status < 300) resolve();
-              else reject(new Error(`Bucket PUT HTTP ${xhr.status}`));
-            };
-            xhr.onerror = () => {
-              corsBlocked = true;
-              reject(new Error('CORS_BLOCKED'));
-            };
-            xhr.send(file);
+        // Always use 16 MB chunked S3 Multipart on large files (> 20 MB) so 2.50 GB never drops!
+        if (file.size > 20 * 1024 * 1024) {
+          finalPublicUrl = await uploadMultipartResilient(file, lbl, pctEl, bar);
+        } else {
+          const preRes = await fetch('/api/r2/presign', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({filename: file.name, contentType: file.type || 'video/mp4'})
           });
-        } catch (directErr) {
-          const isLocal = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
-          if (corsBlocked && isLocal) {
-            const proxyRes = await uploadViaServerProxy(file, lbl, pctEl, bar);
-            finalPublicUrl = proxyRes.publicUrl || finalPublicUrl;
-          } else if (corsBlocked) {
-            throw new Error('Bucket CORS blocked direct browser PUT — set AllowedMethods: PUT, AllowedOrigins: * in R2 Settings.');
-          } else {
-            throw directErr;
+          const pre = await preRes.json();
+          if (!preRes.ok || !pre.ok || !pre.uploadUrl) {
+            document.getElementById('r2ConfigPanel').style.display = 'block';
+            line.style.color = '#fca5a5';
+            line.textContent = pre.error || 'Connect your R2 / B2 Bucket first!';
+            wrap.style.display = 'none';
+            btn.disabled = false;
+            return;
+          }
+          finalPublicUrl = pre.publicUrl;
+          lbl.textContent = `Uploading "${file.name}" to Cloud Bucket...`;
+          let corsBlocked = false;
+          try {
+            await new Promise((resolve, reject) => {
+              const xhr = new XMLHttpRequest();
+              xhr.open('PUT', pre.uploadUrl, true);
+              xhr.upload.onprogress = (ev) => {
+                if (ev.lengthComputable) {
+                  const pct = Math.round((ev.loaded / ev.total) * 100);
+                  bar.style.width = `${pct}%`;
+                  pctEl.textContent = `${pct}%`;
+                }
+              };
+              xhr.onload = () => (xhr.status >= 200 && xhr.status < 300) ? resolve() : reject(new Error(`Bucket PUT HTTP ${xhr.status}`));
+              xhr.onerror = () => { corsBlocked = true; reject(new Error('CORS_BLOCKED')); };
+              xhr.send(file);
+            });
+          } catch (directErr) {
+            if (corsBlocked && ['127.0.0.1', 'localhost'].includes(window.location.hostname)) {
+              const proxyRes = await uploadViaServerProxy(file, lbl, pctEl, bar);
+              finalPublicUrl = proxyRes.publicUrl || finalPublicUrl;
+            } else {
+              throw directErr;
+            }
           }
         }
 

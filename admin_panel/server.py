@@ -292,29 +292,113 @@ def _sigv4_sign_key(secret_key, date_stamp, region, service="s3"):
     return _h(k_service, "aws4_request")
 
 
-def _s3_list_objects(endpoint, bucket, access_key, secret_key, region="auto", public_base_url=""):
+def _s3_ipv4_request(method, endpoint, path_and_qs, headers, body_bytes=b"", timeout=30, retries=3):
+    parsed = urllib.parse.urlparse(endpoint)
+    host_header = parsed.netloc
+    host_only = parsed.hostname or host_header
+    is_https = parsed.scheme != "http"
+    port = parsed.port or (443 if is_https else 80)
+
+    ips = []
+    try:
+        for info in socket.getaddrinfo(host_only, port, socket.AF_INET, socket.SOCK_STREAM):
+            ip = info[4][0]
+            if ip not in ips:
+                ips.append(ip)
+    except Exception:
+        pass
+    if not ips:
+        ips = [host_only]
+
+    last_err = None
+    for attempt in range(max(1, retries)):
+        target_ip = ips[attempt % len(ips)]
+        conn = None
+        try:
+            raw_sock = socket.create_connection((target_ip, port), timeout=timeout)
+            if is_https:
+                ctx = ssl.create_default_context()
+                sock = ctx.wrap_socket(raw_sock, server_hostname=host_only)
+                conn = http.client.HTTPSConnection(host_header, port, timeout=timeout)
+            else:
+                sock = raw_sock
+                conn = http.client.HTTPConnection(host_header, port, timeout=timeout)
+            conn.sock = sock
+            req_headers = {
+                "User-Agent": "CineAuraStudio/1.0",
+                "Connection": "close",
+                **headers,
+            }
+            if body_bytes:
+                req_headers["Content-Length"] = str(len(body_bytes))
+            elif method in ("PUT", "POST"):
+                req_headers["Content-Length"] = "0"
+            conn.request(method, path_and_qs, body=body_bytes if body_bytes else None, headers=req_headers)
+            resp = conn.getresponse()
+            resp_data = resp.read()
+            resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+            return resp.status, resp_headers, resp_data
+        except Exception as e:
+            last_err = e
+            time.sleep(0.35 * (attempt + 1))
+        finally:
+            if conn:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+    raise RuntimeError(str(last_err) or type(last_err).__name__)
+
+
+def _s3_sign_v4(
+    method,
+    endpoint,
+    bucket,
+    object_key="",
+    query_pairs=None,
+    extra_headers=None,
+    payload_hash=None,
+    access_key="",
+    secret_key="",
+    region="auto",
+):
     ep = _normalize_r2_endpoint(endpoint, bucket)
     parsed = urllib.parse.urlparse(ep)
     if not parsed.netloc or not bucket:
         raise ValueError("Invalid R2/B2 Endpoint or Bucket name")
 
+    if payload_hash is None:
+        payload_hash = hashlib.sha256(b"").hexdigest()
     now = datetime.datetime.now(datetime.timezone.utc)
     amz_date = now.strftime("%Y%m%dT%H%M%SZ")
     date_stamp = now.strftime("%Y%m%d")
-    payload_hash = hashlib.sha256(b"").hexdigest()
 
     base_path = parsed.path.rstrip("/")
-    canonical_uri = _aws_uri_encode(f"{base_path}/{bucket}", encode_slash=False)
-    query_params = sorted([("list-type", "2"), ("max-keys", "500")])
-    canonical_qs = "&".join(f"{_aws_uri_encode(k)}={_aws_uri_encode(v)}" for k, v in query_params)
-    canonical_headers = (
-        f"host:{parsed.netloc}\n"
-        f"x-amz-content-sha256:{payload_hash}\n"
-        f"x-amz-date:{amz_date}\n"
+    clean_key = (object_key or "").lstrip("/")
+    raw_uri = f"{base_path}/{bucket}/{clean_key}" if clean_key else f"{base_path}/{bucket}"
+    canonical_uri = _aws_uri_encode(raw_uri, encode_slash=False)
+
+    qp = sorted(query_pairs or [])
+    canonical_qs = "&".join(f"{_aws_uri_encode(k)}={_aws_uri_encode(v)}" for k, v in qp)
+    req_qs = "&".join(
+        (_aws_uri_encode(k) if v == "" else f"{_aws_uri_encode(k)}={_aws_uri_encode(v)}")
+        for k, v in qp
     )
-    signed_headers = "host;x-amz-content-sha256;x-amz-date"
+    req_path = f"{canonical_uri}?{req_qs}" if req_qs else canonical_uri
+
+    hdrs = {
+        "host": parsed.netloc,
+        "x-amz-content-sha256": payload_hash,
+        "x-amz-date": amz_date,
+    }
+    for k, v in (extra_headers or {}).items():
+        hdrs[k.lower()] = str(v)
+
+    sorted_hdr_keys = sorted(hdrs.keys())
+    canonical_headers = "".join(f"{k}:{hdrs[k]}\n" for k in sorted_hdr_keys)
+    signed_headers = ";".join(sorted_hdr_keys)
     canonical_req = (
-        f"GET\n{canonical_uri}\n{canonical_qs}\n"
+        f"{method}\n{canonical_uri}\n{canonical_qs}\n"
         f"{canonical_headers}\n{signed_headers}\n{payload_hash}"
     )
     scope = f"{date_stamp}/{region}/s3/aws4_request"
@@ -328,33 +412,25 @@ def _s3_list_objects(endpoint, bucket, access_key, secret_key, region="auto", pu
         f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, "
         f"SignedHeaders={signed_headers}, Signature={signature}"
     )
+    out_headers = dict(hdrs)
+    out_headers["Authorization"] = auth_header
+    out_headers.pop("host", None)
+    return ep, req_path, out_headers
 
-    url = f"{ep}/{urllib.parse.quote(bucket, safe='')}?{canonical_qs}"
-    xml_bytes = None
-    last_err = None
-    for _ in range(2):
-        req = urllib.request.Request(
-            url,
-            method="GET",
-            headers={
-                "User-Agent": "CineAuraStudio/1.0",
-                "Connection": "close",
-                "x-amz-date": amz_date,
-                "x-amz-content-sha256": payload_hash,
-                "Authorization": auth_header,
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                xml_bytes = resp.read()
-                break
-        except urllib.error.HTTPError:
-            raise
-        except Exception as e:
-            last_err = e
-            time.sleep(0.3)
-    if xml_bytes is None:
-        raise last_err
+
+def _s3_list_objects(endpoint, bucket, access_key, secret_key, region="auto", public_base_url=""):
+    ep, req_path, hdrs = _s3_sign_v4(
+        "GET",
+        endpoint,
+        bucket,
+        query_pairs=[("list-type", "2"), ("max-keys", "500")],
+        access_key=access_key,
+        secret_key=secret_key,
+        region=region,
+    )
+    status, _, xml_bytes = _s3_ipv4_request("GET", ep, req_path, hdrs, timeout=20, retries=3)
+    if status >= 400:
+        raise RuntimeError(f"Bucket HTTP {status}: {xml_bytes.decode('utf-8', errors='replace')[:240]}")
 
     root = ET.fromstring(xml_bytes)
     pub_base = (public_base_url or "").strip().rstrip("/")
@@ -439,10 +515,6 @@ def _s3_presign_put(endpoint, bucket, object_key, access_key, secret_key, region
 
 
 def _s3_put_cors(endpoint, bucket, access_key, secret_key, region="auto"):
-    ep = _normalize_r2_endpoint(endpoint, bucket)
-    parsed = urllib.parse.urlparse(ep)
-    if not parsed.netloc or not bucket or not access_key or not secret_key:
-        return False, "Missing bucket credentials"
     cors_xml = (
         b'<CORSConfiguration><CORSRule>'
         b'<AllowedOrigin>*</AllowedOrigin>'
@@ -456,55 +528,134 @@ def _s3_put_cors(endpoint, bucket, access_key, secret_key, region="auto"):
     )
     content_md5 = base64.b64encode(hashlib.md5(cors_xml).digest()).decode("ascii")
     payload_hash = hashlib.sha256(cors_xml).hexdigest()
-    now = datetime.datetime.now(datetime.timezone.utc)
-    amz_date = now.strftime("%Y%m%dT%H%M%SZ")
-    date_stamp = now.strftime("%Y%m%d")
-    scope = f"{date_stamp}/{region}/s3/aws4_request"
+    try:
+        ep, req_path, hdrs = _s3_sign_v4(
+            "PUT",
+            endpoint,
+            bucket,
+            query_pairs=[("cors", "")],
+            extra_headers={"content-md5": content_md5, "content-type": "application/xml"},
+            payload_hash=payload_hash,
+            access_key=access_key,
+            secret_key=secret_key,
+            region=region,
+        )
+        status, _, resp_body = _s3_ipv4_request("PUT", ep, req_path, hdrs, body_bytes=cors_xml, timeout=15, retries=3)
+        if status < 300:
+            return True, "CORS enabled on bucket"
+        return False, f"HTTP {status}: {resp_body.decode('utf-8', errors='replace')[:120]}"
+    except Exception as e:
+        return False, str(e) or type(e).__name__
 
-    base_path = parsed.path.rstrip("/")
-    canonical_uri = _aws_uri_encode(f"{base_path}/{bucket}", encode_slash=False)
-    canonical_qs = "cors="
-    canonical_headers = (
-        f"content-md5:{content_md5}\n"
-        f"host:{parsed.netloc}\n"
-        f"x-amz-content-sha256:{payload_hash}\n"
-        f"x-amz-date:{amz_date}\n"
+
+def _s3_multipart_start(endpoint, bucket, object_key, content_type, access_key, secret_key, region="auto", public_base_url=""):
+    clean_key = object_key.lstrip("/")
+    ep, req_path, hdrs = _s3_sign_v4(
+        "POST",
+        endpoint,
+        bucket,
+        object_key=clean_key,
+        query_pairs=[("uploads", "")],
+        extra_headers={"content-type": content_type or "application/octet-stream"},
+        access_key=access_key,
+        secret_key=secret_key,
+        region=region,
     )
-    signed_headers = "content-md5;host;x-amz-content-sha256;x-amz-date"
-    canonical_req = (
-        f"PUT\n{canonical_uri}\n{canonical_qs}\n"
-        f"{canonical_headers}\n{signed_headers}\n{payload_hash}"
+    status, _, body_bytes = _s3_ipv4_request("POST", ep, req_path, hdrs, timeout=20, retries=3)
+    if status >= 400:
+        raise RuntimeError(f"Start multipart HTTP {status}: {body_bytes.decode('utf-8', errors='replace')[:200]}")
+    root = ET.fromstring(body_bytes)
+    upload_id = ""
+    for elem in root.iter():
+        if elem.tag.split("}")[-1] == "UploadId" and elem.text:
+            upload_id = elem.text.strip()
+            break
+    if not upload_id:
+        raise RuntimeError("Missing UploadId from R2")
+    pub_base = (public_base_url or "").strip().rstrip("/")
+    pub_url = f"{pub_base}/{_aws_uri_encode(clean_key, encode_slash=False)}" if pub_base else ""
+    return upload_id, clean_key, pub_url
+
+
+def _s3_multipart_upload_part(endpoint, bucket, object_key, upload_id, part_number, chunk_bytes, access_key, secret_key, region="auto"):
+    payload_hash = hashlib.sha256(chunk_bytes).hexdigest()
+    ep, req_path, hdrs = _s3_sign_v4(
+        "PUT",
+        endpoint,
+        bucket,
+        object_key=object_key,
+        query_pairs=[("partNumber", str(part_number)), ("uploadId", upload_id)],
+        payload_hash=payload_hash,
+        access_key=access_key,
+        secret_key=secret_key,
+        region=region,
     )
-    string_to_sign = (
-        f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n"
-        f"{hashlib.sha256(canonical_req.encode('utf-8')).hexdigest()}"
+    status, resp_hdrs, resp_body = _s3_ipv4_request("PUT", ep, req_path, hdrs, body_bytes=chunk_bytes, timeout=90, retries=4)
+    if status >= 400:
+        raise RuntimeError(f"Part {part_number} HTTP {status}: {resp_body.decode('utf-8', errors='replace')[:180]}")
+    etag = (resp_hdrs.get("etag") or "").strip()
+    if not etag:
+        raise RuntimeError(f"Missing ETag for part {part_number}")
+    return etag
+
+
+def _s3_multipart_complete(endpoint, bucket, object_key, upload_id, parts, access_key, secret_key, region="auto", public_base_url=""):
+    sorted_parts = sorted(parts, key=lambda p: int(p["partNumber"]))
+    xml_items = "".join(
+        f"<Part><PartNumber>{int(p['partNumber'])}</PartNumber><ETag>{p['etag']}</ETag></Part>"
+        for p in sorted_parts
     )
-    sig_key = _sigv4_sign_key(secret_key, date_stamp, region, "s3")
-    signature = hmac.new(sig_key, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
-    auth_header = (
-        f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, "
-        f"SignedHeaders={signed_headers}, Signature={signature}"
+    xml_body = f"<CompleteMultipartUpload>{xml_items}</CompleteMultipartUpload>".encode("utf-8")
+    payload_hash = hashlib.sha256(xml_body).hexdigest()
+    ep, req_path, hdrs = _s3_sign_v4(
+        "POST",
+        endpoint,
+        bucket,
+        object_key=object_key,
+        query_pairs=[("uploadId", upload_id)],
+        extra_headers={"content-type": "application/xml"},
+        payload_hash=payload_hash,
+        access_key=access_key,
+        secret_key=secret_key,
+        region=region,
     )
-    url = f"{ep}/{_aws_uri_encode(bucket)}?cors"
-    req = urllib.request.Request(
-        url,
-        data=cors_xml,
-        method="PUT",
-        headers={
-            "Content-Type": "application/xml",
-            "Content-MD5": content_md5,
-            "x-amz-content-sha256": payload_hash,
-            "x-amz-date": amz_date,
-            "Authorization": auth_header,
-        },
+    status, _, resp_body = _s3_ipv4_request("POST", ep, req_path, hdrs, body_bytes=xml_body, timeout=45, retries=3)
+    if status >= 400:
+        raise RuntimeError(f"Complete multipart HTTP {status}: {resp_body.decode('utf-8', errors='replace')[:220]}")
+    pub_base = (public_base_url or "").strip().rstrip("/")
+    pub_url = f"{pub_base}/{_aws_uri_encode(object_key, encode_slash=False)}" if pub_base else ""
+    return object_key, pub_url
+
+
+def _s3_multipart_abort(endpoint, bucket, object_key, upload_id, access_key, secret_key, region="auto"):
+    ep, req_path, hdrs = _s3_sign_v4(
+        "DELETE",
+        endpoint,
+        bucket,
+        object_key=object_key,
+        query_pairs=[("uploadId", upload_id)],
+        access_key=access_key,
+        secret_key=secret_key,
+        region=region,
     )
     try:
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            return resp.status < 300, "CORS enabled on bucket"
-    except urllib.error.HTTPError as e:
-        return False, f"HTTP {e.code}"
-    except Exception as e:
-        return False, str(e)
+        _s3_ipv4_request("DELETE", ep, req_path, hdrs, timeout=15, retries=2)
+    except Exception:
+        pass
+
+
+def _s3_delete_object(endpoint, bucket, object_key, access_key, secret_key, region="auto"):
+    ep, req_path, hdrs = _s3_sign_v4(
+        "DELETE",
+        endpoint,
+        bucket,
+        object_key=object_key,
+        access_key=access_key,
+        secret_key=secret_key,
+        region=region,
+    )
+    status, _, _ = _s3_ipv4_request("DELETE", ep, req_path, hdrs, timeout=15, retries=2)
+    return status < 400
 
 
 def _s3_stream_put_from_rfile(
@@ -1438,9 +1589,10 @@ class AdminHandler(BaseHTTPRequestHandler):
                     {"ok": False, "configured": True, "error": f"Bucket HTTP {e.code}: {err_txt or e.reason}"},
                 )
             except Exception as e:
+                err_detail = str(e) or type(e).__name__
                 self._send_json(
                     502,
-                    {"ok": False, "configured": True, "error": f"Failed to load bucket: {e}"},
+                    {"ok": False, "configured": True, "error": f"Failed to load bucket: {err_detail}"},
                 )
             return
 
@@ -1536,6 +1688,51 @@ class AdminHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         env = load_env()
+
+        if parsed.path == "/api/r2/multipart/part":
+            if not self._is_panel_unlocked(env):
+                self._send_json(401, {"ok": False, "error": "Panel locked. Unlock first."})
+                return
+            ep = (env.get("R2_ENDPOINT") or "").strip()
+            bucket = (env.get("R2_BUCKET") or "").strip()
+            ak = (env.get("R2_ACCESS_KEY_ID") or "").strip()
+            sk = (env.get("R2_SECRET_ACCESS_KEY") or "").strip()
+            reg = _r2_region_from_endpoint(ep, env.get("R2_REGION") or "")
+            if not (ep and bucket and ak and sk):
+                self._send_json(400, {"ok": False, "error": "Save your R2 / B2 Bucket credentials first."})
+                return
+            qs = urllib.parse.parse_qs(parsed.query)
+            key = (qs.get("key") or [""])[0].strip()
+            upload_id = (qs.get("uploadId") or [""])[0].strip()
+            part_num = int((qs.get("partNumber") or ["0"])[0] or "0")
+            total_bytes = int(self.headers.get("Content-Length") or "0")
+            if not key or not upload_id or part_num < 1 or total_bytes <= 0:
+                self._send_json(400, {"ok": False, "error": "Invalid multipart part parameters"})
+                return
+            buf = bytearray()
+            rem = total_bytes
+            while rem > 0:
+                c = self.rfile.read(min(262144, rem))
+                if not c:
+                    break
+                buf.extend(c)
+                rem -= len(c)
+            try:
+                etag = _s3_multipart_upload_part(
+                    ep,
+                    bucket,
+                    key,
+                    upload_id,
+                    part_num,
+                    bytes(buf),
+                    ak,
+                    sk,
+                    region=reg,
+                )
+                self._send_json(200, {"ok": True, "partNumber": part_num, "etag": etag})
+            except Exception as e:
+                self._send_json(502, {"ok": False, "error": str(e) or type(e).__name__})
+            return
 
         if parsed.path == "/api/r2/upload":
             if not self._is_panel_unlocked(env):
@@ -1976,6 +2173,71 @@ class AdminHandler(BaseHTTPRequestHandler):
                 )
             except Exception as e:
                 self._send_json(400, {"ok": False, "error": str(e)})
+            return
+
+        if parsed.path == "/api/r2/multipart/start":
+            ep = (env.get("R2_ENDPOINT") or "").strip()
+            bucket = (env.get("R2_BUCKET") or "").strip()
+            ak = (env.get("R2_ACCESS_KEY_ID") or "").strip()
+            sk = (env.get("R2_SECRET_ACCESS_KEY") or "").strip()
+            pub = (env.get("R2_PUBLIC_BASE_URL") or "").strip()
+            reg = _r2_region_from_endpoint(ep, env.get("R2_REGION") or "")
+            if not (ep and bucket and ak and sk):
+                self._send_json(400, {"ok": False, "error": "Save your R2 / B2 credentials first."})
+                return
+            safe_name = os.path.basename((body.get("filename") or "").strip()).strip()
+            if not safe_name:
+                self._send_json(400, {"ok": False, "error": "Missing filename"})
+                return
+            try:
+                upload_id, key, public_url = _s3_multipart_start(
+                    ep,
+                    bucket,
+                    safe_name,
+                    (body.get("contentType") or "video/mp4").strip(),
+                    ak,
+                    sk,
+                    region=reg,
+                    public_base_url=pub,
+                )
+                self._send_json(200, {"ok": True, "uploadId": upload_id, "key": key, "publicUrl": public_url})
+            except Exception as e:
+                self._send_json(502, {"ok": False, "error": str(e) or type(e).__name__})
+            return
+
+        if parsed.path == "/api/r2/multipart/complete":
+            ep = (env.get("R2_ENDPOINT") or "").strip()
+            bucket = (env.get("R2_BUCKET") or "").strip()
+            ak = (env.get("R2_ACCESS_KEY_ID") or "").strip()
+            sk = (env.get("R2_SECRET_ACCESS_KEY") or "").strip()
+            pub = (env.get("R2_PUBLIC_BASE_URL") or "").strip()
+            reg = _r2_region_from_endpoint(ep, env.get("R2_REGION") or "")
+            key = (body.get("key") or "").strip()
+            upload_id = (body.get("uploadId") or "").strip()
+            parts = body.get("parts") or []
+            if not key or not upload_id or not parts:
+                self._send_json(400, {"ok": False, "error": "Missing key, uploadId, or parts"})
+                return
+            try:
+                out_key, public_url = _s3_multipart_complete(
+                    ep, bucket, key, upload_id, parts, ak, sk, region=reg, public_base_url=pub
+                )
+                self._send_json(200, {"ok": True, "key": out_key, "publicUrl": public_url})
+            except Exception as e:
+                self._send_json(502, {"ok": False, "error": str(e) or type(e).__name__})
+            return
+
+        if parsed.path == "/api/r2/multipart/abort":
+            ep = (env.get("R2_ENDPOINT") or "").strip()
+            bucket = (env.get("R2_BUCKET") or "").strip()
+            ak = (env.get("R2_ACCESS_KEY_ID") or "").strip()
+            sk = (env.get("R2_SECRET_ACCESS_KEY") or "").strip()
+            reg = _r2_region_from_endpoint(ep, env.get("R2_REGION") or "")
+            key = (body.get("key") or "").strip()
+            upload_id = (body.get("uploadId") or "").strip()
+            if key and upload_id and ep and bucket and ak and sk:
+                _s3_multipart_abort(ep, bucket, key, upload_id, ak, sk, region=reg)
+            self._send_json(200, {"ok": True})
             return
 
         if parsed.path == "/api/stream/test":
