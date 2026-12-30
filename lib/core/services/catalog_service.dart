@@ -15,6 +15,24 @@ class CatalogService {
   CatalogService._();
   static final CatalogService instance = CatalogService._();
 
+  static const Set<String> southLanguageCodes = {'te', 'ta', 'kn', 'ml'};
+
+  /// Guarantees South Indian movies (te/ta/kn/ml) stay in [MediaCategory.south]
+  /// and English movies stay in [MediaCategory.hollywood] without mixing.
+  static MediaCategory strictCategoryFor({
+    required MediaCategory rawCategory,
+    required String originalLanguage,
+    required bool isSeries,
+  }) {
+    if (isSeries) return MediaCategory.webSeries;
+    final lang = originalLanguage.trim().toLowerCase();
+    if (southLanguageCodes.contains(lang)) return MediaCategory.south;
+    if (lang == 'gu') return MediaCategory.gujarati;
+    if (lang == 'en') return MediaCategory.hollywood;
+    if (rawCategory == MediaCategory.webSeries) return MediaCategory.bollywood;
+    return rawCategory;
+  }
+
   final Dio _dio = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 7),
@@ -1017,9 +1035,17 @@ class CatalogService {
       final list = allRows.map((raw) {
         final r = raw as Map<String, dynamic>;
         final catStr = (r['category'] as String?) ?? 'hollywood';
-        final category = MediaCategory.values.firstWhere(
+        final rawCategory = MediaCategory.values.firstWhere(
           (c) => c.slug == catStr,
           orElse: () => MediaCategory.hollywood,
+        );
+        final origLangRaw =
+            ((r['original_language'] as String?) ?? 'hi').toLowerCase();
+        final isSeriesRow = r['media_type'] == 'series';
+        final category = strictCategoryFor(
+          rawCategory: rawCategory,
+          originalLanguage: origLangRaw,
+          isSeries: isSeriesRow,
         );
         final rawSources = (r['video_sources'] as List<dynamic>?) ?? const [];
         final tracks = <AudioTrackSource>[];

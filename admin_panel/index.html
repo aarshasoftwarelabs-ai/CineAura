@@ -589,14 +589,16 @@
           if (isSeries) setCategory('web_series');
           else if (selectedOrigLang === 'gu') setCategory('gujarati');
           else if (['te', 'ta', 'kn', 'ml'].includes(selectedOrigLang)) {
-            selectedOrigLang = 'hi';
             setCategory('south');
           }
           else if (['hi', 'ur'].includes(selectedOrigLang)) {
             selectedOrigLang = 'hi';
             setCategory('bollywood');
           }
-          else setCategory('hollywood');
+          else {
+            selectedOrigLang = 'en';
+            setCategory('hollywood');
+          }
           loadTmdbDetails(m.id);
         };
         div.onclick = applyHit;
@@ -1120,13 +1122,21 @@
             if (!ok) return;
           }
         }
+        const origLangClean = ['te', 'ta', 'kn', 'ml', 'gu', 'hi', 'en'].includes(selectedOrigLang) ? selectedOrigLang : 'hi';
+        let strictCategory = currentCategory;
+        if (isSeries || currentCategory === 'web_series') strictCategory = 'web_series';
+        else if (['te', 'ta', 'kn', 'ml'].includes(origLangClean)) strictCategory = 'south';
+        else if (origLangClean === 'gu') strictCategory = 'gujarati';
+        else if (selectedTmdbId && origLangClean === 'en') strictCategory = 'hollywood';
+        else if (selectedTmdbId && origLangClean === 'hi') strictCategory = 'bollywood';
+
         const sourceType = streamUrl.toLowerCase().includes('.m3u8') ? 'r2_hls' : 'r2_mp4';
         const payload = {
           id: editingTitleId || undefined,
           tmdb_id: selectedTmdbId,
-          is_series: isSeries || currentCategory === 'web_series',
-          category: currentCategory,
-          original_language: selectedOrigLang,
+          is_series: isSeries || strictCategory === 'web_series',
+          category: strictCategory,
+          original_language: origLangClean,
           title,
           tagline: selectedTagline || undefined,
           genres: selectedGenres,

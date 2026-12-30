@@ -1127,4 +1127,44 @@ high/index.m3u8
     );
     expect(variants.last.height, equals(360));
   });
+
+  test(
+    'strictCategoryFor isolates South movies (te/ta/kn/ml) from Hollywood (en)',
+    () {
+      for (final southLang in ['te', 'ta', 'kn', 'ml']) {
+        expect(
+          CatalogService.strictCategoryFor(
+            rawCategory: MediaCategory.hollywood,
+            originalLanguage: southLang,
+            isSeries: false,
+          ),
+          equals(MediaCategory.south),
+        );
+      }
+      expect(
+        CatalogService.strictCategoryFor(
+          rawCategory: MediaCategory.south,
+          originalLanguage: 'en',
+          isSeries: false,
+        ),
+        equals(MediaCategory.hollywood),
+      );
+      expect(
+        CatalogService.strictCategoryFor(
+          rawCategory: MediaCategory.hollywood,
+          originalLanguage: 'gu',
+          isSeries: false,
+        ),
+        equals(MediaCategory.gujarati),
+      );
+      expect(
+        CatalogService.strictCategoryFor(
+          rawCategory: MediaCategory.south,
+          originalLanguage: 'te',
+          isSeries: true,
+        ),
+        equals(MediaCategory.webSeries),
+      );
+    },
+  );
 }

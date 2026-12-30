@@ -802,6 +802,35 @@ def pick_verified_tmdb_trailer_key(videos_results, movie_title, is_gujarati=Fals
     return None
 
 
+def enforce_strict_category(body):
+    body = dict(body)
+    is_series = bool(body.get("is_series"))
+    raw_orig = str(body.get("original_language") or "hi").strip().lower()
+    if raw_orig == "ur":
+        raw_orig = "hi"
+    if raw_orig not in ("gu", "hi", "en", "te", "ta", "kn", "ml"):
+        raw_orig = "hi"
+    body["original_language"] = raw_orig
+
+    if is_series:
+        body["category"] = "web_series"
+    elif raw_orig in ("te", "ta", "kn", "ml"):
+        body["category"] = "south"
+        body["primary_lang"] = "hi"
+    elif raw_orig == "gu":
+        body["category"] = "gujarati"
+        body["primary_lang"] = "gu"
+    elif raw_orig == "en":
+        body["category"] = "hollywood"
+    elif raw_orig == "hi" and body.get("category") in ("south", "hollywood") and body.get("tmdb_id"):
+        body["category"] = "bollywood"
+
+    raw_prim = str(body.get("primary_lang") or "hi").strip().lower()
+    if raw_prim not in ("gu", "hi", "en"):
+        body["primary_lang"] = "gu" if raw_orig == "gu" else ("en" if raw_orig == "en" else "hi")
+    return body
+
+
 def autofill_tmdb_metadata(body, env):
     tmdb_id = body.get("tmdb_id")
     title = (body.get("title") or "").strip()
@@ -842,13 +871,14 @@ def autofill_tmdb_metadata(body, env):
                         body["primary_lang"] = "gu"
                     elif tmdb_lang in ("te", "ta", "kn", "ml"):
                         body["category"] = "south"
-                        body["original_language"] = "hi"
+                        body["original_language"] = tmdb_lang
                         body["primary_lang"] = "hi"
                     elif tmdb_lang in ("hi", "ur"):
                         body["category"] = "bollywood"
                         body["original_language"] = "hi"
                         body["primary_lang"] = "hi"
                     else:
+                        body["category"] = "hollywood"
                         body["original_language"] = "en"
                 if not poster and p_path:
                     body["poster_url"] = f"https://image.tmdb.org/t/p/w780{p_path}"
@@ -1428,18 +1458,13 @@ class AdminHandler(BaseHTTPRequestHandler):
             body = dict(body)
             body["explicit_tmdb_id"] = bool(body.get("tmdb_id"))
             body = autofill_tmdb_metadata(body, env)
+            body = enforce_strict_category(body)
             tmdb_id = body.get("tmdb_id")
             clean_title = (body.get("title") or "").strip()
             # Never store Tamil/Kannada/Urdu/Malayalam/Telugu or wrong-movie trailer keys.
             raw_yt_key = (body.get("trailer_yt_key") or "").strip()
             if raw_yt_key and not verify_youtube_trailer_for_title(raw_yt_key, clean_title):
                 body["trailer_yt_key"] = None
-            raw_orig_lang = str(body.get("original_language") or "hi").lower()
-            if raw_orig_lang not in ("gu", "hi", "en"):
-                body["original_language"] = "hi"
-            raw_prim = str(body.get("primary_lang") or "hi").lower()
-            if raw_prim not in ("gu", "hi", "en"):
-                body["primary_lang"] = "hi"
 
             # Block dead/deleted 404 stream URLs and duplicate stream URLs already belonging to another movie.
             for chk_url in (
