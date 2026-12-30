@@ -114,8 +114,7 @@ class _DetailScreenState extends State<DetailScreen> {
     if (!mounted) return;
     setState(() => _loadingTrailer = false);
 
-    final fallbackQuery =
-        '${widget.title.title} ${widget.title.releaseYear} ${widget.title.category.label} official trailer';
+    final fallbackQuery = widget.title.officialTrailerSearchQuery;
 
     await Navigator.of(context).push(
       MaterialPageRoute(

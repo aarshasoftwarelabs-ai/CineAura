@@ -86,8 +86,7 @@ class _ExploreScreenState extends State<ExploreScreen>
     if (!mounted) return;
     setState(() => _loadingTrailerId = null);
 
-    final fallbackQuery =
-        '${title.title} ${title.releaseYear} ${title.category.label} official trailer';
+    final fallbackQuery = title.officialTrailerSearchQuery;
 
     await Navigator.of(context).push(
       MaterialPageRoute(

@@ -177,6 +177,14 @@ class CatalogService {
         ),
         _fetchTmdbDiscover(
           endpoint: 'discover/movie',
+          category: MediaCategory.south,
+          langFilter: 'te|ta|kn|ml',
+          region: 'IN',
+          maxReleaseDate: todayStr,
+          ambient: const Color(0xFF10B981),
+        ),
+        _fetchTmdbDiscover(
+          endpoint: 'discover/movie',
           category: MediaCategory.hollywood,
           langFilter: 'en',
           maxReleaseDate: todayStr,
@@ -198,7 +206,7 @@ class CatalogService {
           ambient: const Color(0xFF06B6D4),
           isSeries: true,
         ),
-        // Coming Soon movies & web series across all 4 worlds
+        // Coming Soon movies & web series across all 5 worlds
         _fetchTmdbDiscover(
           endpoint: 'discover/movie',
           category: MediaCategory.gujarati,
@@ -215,6 +223,16 @@ class CatalogService {
           minReleaseDate: tomorrowStr,
           sortBy: 'popularity.desc',
           ambient: const Color(0xFFEC4899),
+          isUpcoming: true,
+        ),
+        _fetchTmdbDiscover(
+          endpoint: 'discover/movie',
+          category: MediaCategory.south,
+          langFilter: 'te|ta|kn|ml',
+          region: 'IN',
+          minReleaseDate: tomorrowStr,
+          sortBy: 'popularity.desc',
+          ambient: const Color(0xFF10B981),
           isUpcoming: true,
         ),
         _fetchTmdbDiscover(
@@ -382,28 +400,160 @@ class CatalogService {
         );
       }).toList();
 
-      // Parse Official YouTube Trailer
+      // Parse & verify Official YouTube Trailer (rejects Tamil/Kannada/Urdu or mismatched trailers)
       final rawVideos =
           (data['videos']?['results'] as List<dynamic>?) ?? const [];
-      String? bestKey;
-      for (final raw in rawVideos) {
-        final v = raw as Map<String, dynamic>;
-        if (v['site'] == 'YouTube' && v['key'] is String) {
-          final type = (v['type'] as String? ?? '').toLowerCase();
-          bestKey ??= v['key'] as String;
-          if (type == 'trailer') {
-            bestKey = v['key'] as String;
-            break;
-          }
-        }
-      }
+      final verifiedKey = await _pickVerifiedTrailerKey(
+        rawVideos: rawVideos,
+        presetKey: title.trailerYoutubeKey,
+        title: title,
+      );
 
       _castCache[title.id] = castList;
-      _trailerCache[title.id] = bestKey;
-      return (cast: castList, trailerKey: bestKey);
+      _trailerCache[title.id] = verifiedKey;
+      return (cast: castList, trailerKey: verifiedKey);
     } catch (_) {
       return (cast: _fallbackCastFor(title), trailerKey: null);
     }
+  }
+
+  /// Ensures trailer titles strictly use Hindi/English/Gujarati (no Tamil,
+  /// Kannada, Urdu, etc.) and actually match the requested movie title.
+  static bool isAllowedAndMatchingTrailerTitle(
+    String youtubeTitle,
+    String movieTitle,
+  ) {
+    final ytLower = youtubeTitle.toLowerCase();
+    final mvLower = cleanSearchTitle(movieTitle).toLowerCase();
+    const bannedLangs = [
+      'tamil',
+      'kannada',
+      'urdu',
+      'malayalam',
+      'tulu',
+      'bhojpuri',
+      'odia',
+      'marathi',
+      'bengali',
+      'punjabi',
+    ];
+    for (final lang in bannedLangs) {
+      if (RegExp('\\b$lang\\b').hasMatch(ytLower) && !mvLower.contains(lang)) {
+        return false;
+      }
+    }
+    if (RegExp(r'\btelugu\b').hasMatch(ytLower) &&
+        !RegExp(r'\bhindi\b').hasMatch(ytLower) &&
+        !mvLower.contains('telugu')) {
+      return false;
+    }
+
+    final mvTokens = mvLower
+        .replaceAll(RegExp(r'[^a-z0-9\s]'), ' ')
+        .split(RegExp(r'\s+'))
+        .where(
+          (w) =>
+              w.length >= 2 &&
+              !const {
+                'the',
+                'and',
+                'of',
+                'in',
+                'a',
+                'an',
+                'part',
+                'movie',
+              }.contains(w) &&
+              !RegExp(r'^(19|20)\d{2}$').hasMatch(w),
+        )
+        .toList();
+    if (mvTokens.isEmpty) return true;
+
+    final ytClean = ytLower.replaceAll(RegExp(r'[^a-z0-9\s]'), ' ');
+    final ytWords = ytClean.split(RegExp(r'\s+')).toSet();
+    var hits = 0;
+    for (final tok in mvTokens) {
+      if (ytWords.contains(tok) || (tok.length >= 4 && ytClean.contains(tok))) {
+        hits++;
+      }
+    }
+    final minNeeded = mvTokens.length <= 2
+        ? mvTokens.length
+        : (mvTokens.length * 0.6).ceil();
+    return hits >= minNeeded;
+  }
+
+  Future<bool> _verifyYoutubeKeyMatchesTitle(
+    String key,
+    String movieTitle,
+  ) async {
+    if (key.trim().isEmpty) return false;
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>(
+        'https://www.youtube.com/oembed',
+        queryParameters: {
+          'url': 'https://www.youtube.com/watch?v=$key',
+          'format': 'json',
+        },
+        options: Options(receiveTimeout: const Duration(seconds: 5)),
+      );
+      final ytTitle = (resp.data?['title'] as String?) ?? '';
+      if (ytTitle.isEmpty) return false;
+      return isAllowedAndMatchingTrailerTitle(ytTitle, movieTitle);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<String?> _pickVerifiedTrailerKey({
+    required List<dynamic> rawVideos,
+    required String? presetKey,
+    required MediaTitle title,
+  }) async {
+    final candidates = <String>[];
+    if (presetKey != null && presetKey.trim().isNotEmpty) {
+      candidates.add(presetKey.trim());
+    }
+
+    final preferredLangs = switch (title.category) {
+      MediaCategory.gujarati => const ['gu'],
+      MediaCategory.bollywood || MediaCategory.south => const ['hi'],
+      MediaCategory.hollywood || MediaCategory.webSeries || MediaCategory.all =>
+        const ['hi', 'en'],
+    };
+    const blockedIsoLangs = {'ta', 'kn', 'ur', 'ml', 'te', 'bn', 'mr', 'pa'};
+
+    final parsed = <({String key, int score})>[];
+    for (final raw in rawVideos) {
+      final v = raw as Map<String, dynamic>;
+      if (v['site'] != 'YouTube' || v['key'] is! String) continue;
+      final key = (v['key'] as String).trim();
+      final isoLang = ((v['iso_639_1'] as String?) ?? '').toLowerCase();
+      final vName = ((v['name'] as String?) ?? '').toLowerCase();
+      final type = ((v['type'] as String?) ?? '').toLowerCase();
+      if (blockedIsoLangs.contains(isoLang)) continue;
+      if (const ['tamil', 'kannada', 'urdu', 'malayalam']
+          .any((b) => vName.contains(b))) {
+        continue;
+      }
+      var score = 0;
+      if (type == 'trailer') score += 10;
+      if (type == 'teaser') score += 4;
+      if (preferredLangs.contains(isoLang)) score += 6;
+      if (vName.contains('hindi') || vName.contains('gujarati')) score += 4;
+      parsed.add((key: key, score: score));
+    }
+    parsed.sort((a, b) => b.score.compareTo(a.score));
+    for (final p in parsed) {
+      if (!candidates.contains(p.key)) candidates.add(p.key);
+    }
+
+    for (final key in candidates.take(4)) {
+      if (await _verifyYoutubeKeyMatchesTitle(key, title.title)) {
+        return key;
+      }
+    }
+    return null;
   }
 
   List<CastMember> _fallbackCastFor(MediaTitle title) {
@@ -452,14 +602,26 @@ class CatalogService {
     };
   }
 
-  /// Fetches the official YouTube trailer key from TMDB `/videos` for any
-  /// `tmdb_mv_<id>` or `tmdb_tv_<id>` title, using our DoH-enabled client.
+  /// Fetches the verified YouTube trailer key (strictly matching this movie
+  /// in Hindi/English/Gujarati; falls back to trailer search if invalid).
   Future<String?> fetchTmdbTrailerKey(MediaTitle title) async {
-    if (title.trailerYoutubeKey != null && title.trailerYoutubeKey!.isNotEmpty) {
-      return title.trailerYoutubeKey;
+    if (_trailerCache.containsKey(title.id)) {
+      return _trailerCache[title.id];
     }
     final res = await fetchTmdbDetailsAndCast(title);
-    return res.trailerKey;
+    if (res.trailerKey != null) return res.trailerKey;
+    if (title.trailerYoutubeKey != null &&
+        title.trailerYoutubeKey!.isNotEmpty) {
+      final ok = await _verifyYoutubeKeyMatchesTitle(
+        title.trailerYoutubeKey!,
+        title.title,
+      );
+      if (ok) {
+        _trailerCache[title.id] = title.trailerYoutubeKey;
+        return title.trailerYoutubeKey;
+      }
+    }
+    return null;
   }
 
   Future<List<MediaTitle>> _fetchArchivePublicMovies() async {
@@ -669,29 +831,53 @@ class CatalogService {
           if (ytId != null && ytId.isNotEmpty) primaryYtId ??= ytId;
 
           for (final l in langs) {
-            final code = l.toString().toLowerCase();
+            final rawCode = l.toString().toLowerCase();
+            // Enforce strict Hindi/Gujarati/English only (never Tamil/Kannada/Urdu/Telugu).
+            final code = switch (rawCode) {
+              'gu' => 'gu',
+              'hi' => 'hi',
+              'en' => category == MediaCategory.south ? 'hi' : 'en',
+              'ta' || 'kn' || 'ur' || 'te' || 'ml' =>
+                category == MediaCategory.south ? 'hi' : '',
+              _ => '',
+            };
+            if (code.isEmpty) continue;
             final label = switch (code) {
-              'hi' => category == MediaCategory.hollywood ? 'Hindi Dubbed' : 'Hindi',
+              'hi' => (category == MediaCategory.hollywood ||
+                      category == MediaCategory.south)
+                  ? 'Hindi Dubbed'
+                  : 'Hindi',
               'gu' => 'Gujarati',
               'en' => 'English',
-              _ => code.toUpperCase(),
+              _ => 'Hindi',
             };
+            if (tracks.any((t) => t.languageCode == code && t.streamUrl == sUrl)) {
+              continue;
+            }
             tracks.add(
               AudioTrackSource(
                 languageCode: code,
                 label: label,
                 streamUrl: sUrl,
                 youtubeVideoId: ytId,
-                isDubbed: category == MediaCategory.hollywood && code == 'hi',
+                isDubbed: (category == MediaCategory.hollywood ||
+                        category == MediaCategory.south) &&
+                    code == 'hi',
               ),
             );
           }
         }
 
-        // Gujarati movies stay strictly in Gujarati
-        final filteredTracks = category == MediaCategory.gujarati
-            ? tracks.where((t) => t.languageCode == 'gu').toList()
-            : tracks;
+        // Gujarati movies stay strictly Gujarati; Bollywood strictly Hindi; South Hindi Dubbed
+        final filteredTracks = switch (category) {
+          MediaCategory.gujarati =>
+            tracks.where((t) => t.languageCode == 'gu').toList(),
+          MediaCategory.bollywood =>
+            tracks.where((t) => t.languageCode == 'hi').toList(),
+          MediaCategory.south =>
+            tracks.where((t) => t.languageCode == 'hi').toList(),
+          _ => tracks,
+        };
 
         final rawReleaseAt = r['release_at'] as String?;
         final parsedDate =
@@ -707,17 +893,24 @@ class CatalogService {
             (primaryStream.isNotEmpty ||
                 (primaryYtId != null && primaryYtId.isNotEmpty));
 
+        final origLang = ((r['original_language'] as String?) ?? 'hi').toLowerCase();
+        final displayLang = switch (category) {
+          MediaCategory.gujarati => 'Gujarati',
+          MediaCategory.bollywood => 'Hindi',
+          MediaCategory.south => 'Hindi Dubbed',
+          MediaCategory.hollywood => 'Hindi Dubbed • English',
+          MediaCategory.webSeries || MediaCategory.all => origLang == 'gu'
+              ? 'Gujarati'
+              : (origLang == 'en' ? 'English • Hindi' : 'Hindi'),
+        };
+
         return MediaTitle(
           id: 'sb_${r['id']}',
           title: ((r['title'] as String?) ?? 'Untitled').toUpperCase(),
           tagline: (r['tagline'] as String?) ?? 'Live from Supabase',
           overview: (r['overview'] as String?) ?? '',
           category: category,
-          languageLabel: category == MediaCategory.gujarati
-              ? 'Gujarati'
-              : (category == MediaCategory.hollywood
-                  ? 'Hindi Dubbed • English'
-                  : ((r['original_language'] as String?) ?? 'hi').toUpperCase()),
+          languageLabel: displayLang,
           releaseYear: parsedDate?.year ?? 2026,
           rating: ((r['rating'] as num?)?.toDouble()) ?? 8.0,
           runtimeMinutes: (r['runtime_minutes'] as num?)?.toInt() ?? 120,
@@ -818,13 +1011,14 @@ class CatalogService {
             : isUpcoming;
 
         final langCode = (m['original_language'] as String?) ?? 'en';
-        final langDisplay = switch (langCode) {
-          'gu' => 'Gujarati',
-          'hi' => 'Hindi',
-          'en' => category == MediaCategory.hollywood
-              ? 'Hindi Dubbed • English'
-              : 'English',
-          _ => langCode.toUpperCase(),
+        final langDisplay = switch (category) {
+          MediaCategory.gujarati => 'Gujarati',
+          MediaCategory.bollywood => 'Hindi',
+          MediaCategory.south => 'Hindi Dubbed',
+          MediaCategory.hollywood => 'Hindi Dubbed • English',
+          MediaCategory.webSeries || MediaCategory.all => langCode == 'gu'
+              ? 'Gujarati'
+              : (langCode == 'en' ? 'English' : 'Hindi'),
         };
 
         return MediaTitle(
@@ -1034,6 +1228,7 @@ class CatalogService {
     final uploadedByCategory = <MediaCategory, List<MediaTitle>>{
       MediaCategory.gujarati: [],
       MediaCategory.bollywood: [],
+      MediaCategory.south: [],
       MediaCategory.hollywood: [],
       MediaCategory.webSeries: [],
     };

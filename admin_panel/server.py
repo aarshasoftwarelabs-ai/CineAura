@@ -162,6 +162,82 @@ def search_tmdb_smart(kind, raw_query, env):
     return tmdb_get(qs, env)
 
 
+BANNED_TRAILER_LANGS = (
+    "tamil",
+    "kannada",
+    "urdu",
+    "malayalam",
+    "tulu",
+    "bhojpuri",
+    "odia",
+    "marathi",
+    "bengali",
+    "punjabi",
+)
+
+
+def is_allowed_trailer_for_title(yt_title, movie_title):
+    yt_lower = (yt_title or "").lower()
+    mv_lower = clean_title_for_tmdb(movie_title or "").lower()
+    for lang in BANNED_TRAILER_LANGS:
+        if re.search(rf"\b{lang}\b", yt_lower) and lang not in mv_lower:
+            return False
+    if re.search(r"\btelugu\b", yt_lower) and not re.search(r"\bhindi\b", yt_lower) and "telugu" not in mv_lower:
+        return False
+
+    stop_words = {"the", "and", "of", "in", "a", "an", "part", "movie"}
+    mv_tokens = [
+        w
+        for w in re.sub(r"[^a-z0-9\s]", " ", mv_lower).split()
+        if len(w) >= 2 and w not in stop_words and not re.match(r"^(19|20)\d{2}$", w)
+    ]
+    if not mv_tokens:
+        return True
+    yt_clean = re.sub(r"[^a-z0-9\s]", " ", yt_lower)
+    yt_words = set(yt_clean.split())
+    hits = sum(1 for tok in mv_tokens if tok in yt_words or (len(tok) >= 4 and tok in yt_clean))
+    min_needed = len(mv_tokens) if len(mv_tokens) <= 2 else max(2, int((len(mv_tokens) * 0.6) + 0.99))
+    return hits >= min_needed
+
+
+def verify_youtube_trailer_for_title(yt_key, movie_title):
+    if not yt_key:
+        return False
+    try:
+        oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={urllib.parse.quote(yt_key)}&format=json"
+        req = urllib.request.Request(oembed_url, headers={"User-Agent": "CineAura-Admin/1.0"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            yt_title = data.get("title") or ""
+            return bool(yt_title) and is_allowed_trailer_for_title(yt_title, movie_title)
+    except Exception:
+        return False
+
+
+def pick_verified_tmdb_trailer_key(videos_results, movie_title, is_gujarati=False):
+    blocked_iso = {"ta", "kn", "ur", "ml", "te", "bn", "mr", "pa"}
+    candidates = []
+    for v in videos_results or []:
+        if v.get("site") != "YouTube" or not v.get("key"):
+            continue
+        iso = str(v.get("iso_639_1") or "").lower()
+        name = str(v.get("name") or "").lower()
+        vtype = str(v.get("type") or "").lower()
+        if iso in blocked_iso or any(b in name for b in ("tamil", "kannada", "urdu", "malayalam")):
+            continue
+        score = (10 if vtype == "trailer" else (4 if vtype == "teaser" else 0))
+        if is_gujarati and iso == "gu":
+            score += 6
+        elif not is_gujarati and iso in ("hi", "en"):
+            score += 6
+        candidates.append((score, v["key"]))
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    for _, key in candidates[:4]:
+        if verify_youtube_trailer_for_title(key, movie_title):
+            return key
+    return None
+
+
 def autofill_tmdb_metadata(body, env):
     tmdb_id = body.get("tmdb_id")
     title = (body.get("title") or "").strip()
@@ -193,15 +269,23 @@ def autofill_tmdb_metadata(body, env):
                     body["release_at"] = f"{tmdb_rel}T00:00:00Z"
                 tmdb_lang = (d.get("original_language") or "").strip().lower()
                 if tmdb_lang and (not body.get("explicit_tmdb_id")):
-                    body["original_language"] = tmdb_lang
                     if body.get("is_series"):
                         body["category"] = "web_series"
+                        body["original_language"] = tmdb_lang if tmdb_lang in ("hi", "gu", "en") else "hi"
                     elif tmdb_lang == "gu":
                         body["category"] = "gujarati"
+                        body["original_language"] = "gu"
                         body["primary_lang"] = "gu"
-                    elif tmdb_lang == "hi":
-                        body["category"] = "bollywood"
+                    elif tmdb_lang in ("te", "ta", "kn", "ml"):
+                        body["category"] = "south"
+                        body["original_language"] = "hi"
                         body["primary_lang"] = "hi"
+                    elif tmdb_lang in ("hi", "ur"):
+                        body["category"] = "bollywood"
+                        body["original_language"] = "hi"
+                        body["primary_lang"] = "hi"
+                    else:
+                        body["original_language"] = "en"
                 if not poster and p_path:
                     body["poster_url"] = f"https://image.tmdb.org/t/p/w780{p_path}"
                 if not backdrop:
@@ -215,12 +299,12 @@ def autofill_tmdb_metadata(body, env):
                     body["tagline"] = d["tagline"]
                 if not body.get("genres") and d.get("genres"):
                     body["genres"] = [g.get("name") for g in d["genres"] if g.get("name")]
-                if not body.get("trailer_yt_key"):
-                    for v in (d.get("videos") or {}).get("results") or []:
-                        if v.get("site") == "YouTube" and v.get("key"):
-                            body["trailer_yt_key"] = v["key"]
-                            if str(v.get("type", "")).lower() == "trailer":
-                                break
+                verified_yt = pick_verified_tmdb_trailer_key(
+                    (d.get("videos") or {}).get("results") or [],
+                    tmdb_title or title,
+                    is_gujarati=(body.get("category") == "gujarati"),
+                )
+                body["trailer_yt_key"] = verified_yt or None
     except Exception:
         pass
     return body
@@ -431,13 +515,13 @@ class AdminHandler(BaseHTTPRequestHandler):
                             "profile_url": f"https://image.tmdb.org/t/p/w185{prof}" if prof else "",
                         }
                     )
-                trailer_key = None
-                for v in (data.get("videos") or {}).get("results") or []:
-                    if v.get("site") == "YouTube" and v.get("key"):
-                        if trailer_key is None or str(v.get("type", "")).lower() == "trailer":
-                            trailer_key = v.get("key")
-                            if str(v.get("type", "")).lower() == "trailer":
-                                break
+                movie_name = (data.get("title") or data.get("name") or "").strip()
+                orig_lang = str(data.get("original_language") or "").lower()
+                trailer_key = pick_verified_tmdb_trailer_key(
+                    (data.get("videos") or {}).get("results") or [],
+                    movie_name,
+                    is_gujarati=(orig_lang == "gu"),
+                )
                 ep_runtimes = data.get("episode_run_time") or []
                 runtime = data.get("runtime") or (ep_runtimes[0] if ep_runtimes else (45 if kind == "tv" else 130))
                 genres = [g.get("name") for g in (data.get("genres") or []) if g.get("name")]
@@ -579,6 +663,16 @@ class AdminHandler(BaseHTTPRequestHandler):
             body = autofill_tmdb_metadata(body, env)
             tmdb_id = body.get("tmdb_id")
             clean_title = (body.get("title") or "").strip()
+            # Never store Tamil/Kannada/Urdu/Malayalam/Telugu or wrong-movie trailer keys.
+            raw_yt_key = (body.get("trailer_yt_key") or "").strip()
+            if raw_yt_key and not verify_youtube_trailer_for_title(raw_yt_key, clean_title):
+                body["trailer_yt_key"] = None
+            raw_orig_lang = str(body.get("original_language") or "hi").lower()
+            if raw_orig_lang not in ("gu", "hi", "en"):
+                body["original_language"] = "hi"
+            raw_prim = str(body.get("primary_lang") or "hi").lower()
+            if raw_prim not in ("gu", "hi", "en"):
+                body["primary_lang"] = "hi"
 
             # Block dead/deleted 404 stream URLs and duplicate stream URLs already belonging to another movie.
             for chk_url in (
@@ -647,7 +741,13 @@ class AdminHandler(BaseHTTPRequestHandler):
             st1, res1 = http_json(endpoint, method="POST", headers=headers, payload=title_payload)
             if st1 >= 400 or not res1:
                 msg = str(res1)
-                needs_rls = st1 in (401, 403) or "42501" in msg or "policy" in msg.lower() or "permission" in msg.lower()
+                needs_rls = (
+                    st1 in (401, 403)
+                    or "42501" in msg
+                    or "policy" in msg.lower()
+                    or "permission" in msg.lower()
+                    or "titles_category_check" in msg.lower()
+                )
                 self._send_json(
                     st1 if st1 >= 400 else 500,
                     {"ok": False, "needsRlsPolicy": needs_rls, "message": res1},

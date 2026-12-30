@@ -194,6 +194,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         badge: 'HINDI',
                       ),
                       _buildCategoryRail(
+                        title: 'South Movies • Hindi Dubbed',
+                        category: MediaCategory.south,
+                        badge: 'SOUTH HINDI',
+                      ),
+                      _buildCategoryRail(
                         title: 'Hollywood • Hindi Dubbed & English',
                         category: MediaCategory.hollywood,
                         badge: 'DUAL AUDIO',

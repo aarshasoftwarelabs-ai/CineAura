@@ -265,6 +265,7 @@
           <div class="chips" id="catChips">
             <span class="chip" data-cat="gujarati" onclick="setCategory('gujarati')">Gujarati</span>
             <span class="chip" data-cat="bollywood" onclick="setCategory('bollywood')">Bollywood</span>
+            <span class="chip" data-cat="south" onclick="setCategory('south')">South Movies</span>
             <span class="chip active" data-cat="hollywood" onclick="setCategory('hollywood')">Hollywood</span>
             <span class="chip" data-cat="web_series" onclick="setCategory('web_series')">Web Series</span>
           </div>
@@ -370,7 +371,7 @@
     let selectedGcoreUrl = '';
     let explicitReleaseDate = false;
 
-    const ADMIN_SQL = `grant usage on schema public to anon, authenticated;\ngrant select on public.titles, public.seasons, public.episodes, public.video_sources to anon, authenticated;\ngrant select, insert, update, delete on public.watch_progress, public.watchlist, public.release_alerts to authenticated;\n\ndrop policy if exists "Authenticated admins can write titles" on public.titles;\ncreate policy "Authenticated admins can write titles" on public.titles for all to authenticated using (true) with check (true);\n\ndrop policy if exists "Authenticated admins can write video_sources" on public.video_sources;\ncreate policy "Authenticated admins can write video_sources" on public.video_sources for all to authenticated using (true) with check (true);\n\ngrant insert, update, delete on public.titles, public.video_sources to authenticated;`;
+    const ADMIN_SQL = `grant usage on schema public to anon, authenticated;\ngrant select on public.titles, public.seasons, public.episodes, public.video_sources to anon, authenticated;\ngrant select, insert, update, delete on public.watch_progress, public.watchlist, public.release_alerts to authenticated;\n\nalter table public.titles drop constraint if exists titles_category_check;\nalter table public.titles add constraint titles_category_check check (category in ('hollywood', 'bollywood', 'gujarati', 'south', 'web_series'));\n\ndrop policy if exists "Authenticated admins can write titles" on public.titles;\ncreate policy "Authenticated admins can write titles" on public.titles for all to authenticated using (true) with check (true);\n\ndrop policy if exists "Authenticated admins can write video_sources" on public.video_sources;\ncreate policy "Authenticated admins can write video_sources" on public.video_sources for all to authenticated using (true) with check (true);\n\ngrant insert, update, delete on public.titles, public.video_sources to authenticated;`;
 
     function copyAdminSql() {
       navigator.clipboard.writeText(ADMIN_SQL);
@@ -507,7 +508,14 @@
           }
           if (isSeries) setCategory('web_series');
           else if (selectedOrigLang === 'gu') setCategory('gujarati');
-          else if (selectedOrigLang === 'hi') setCategory('bollywood');
+          else if (['te', 'ta', 'kn', 'ml'].includes(selectedOrigLang)) {
+            selectedOrigLang = 'hi';
+            setCategory('south');
+          }
+          else if (['hi', 'ur'].includes(selectedOrigLang)) {
+            selectedOrigLang = 'hi';
+            setCategory('bollywood');
+          }
           else setCategory('hollywood');
           clearMismatchedStreamForTitle(title);
           loadTmdbDetails(m.id);
@@ -716,7 +724,7 @@
       const title = document.getElementById('titleInput').value.trim();
       const releaseDate = document.getElementById('releaseDateInput').value || todayIso();
       const status = releaseDate > todayIso() ? 'upcoming' : 'released';
-      const primaryLang = currentCategory === 'gujarati' ? 'gu' : (currentCategory === 'bollywood' ? 'hi' : (currentCategory === 'hollywood' ? 'en' : selectedOrigLang));
+      const primaryLang = currentCategory === 'gujarati' ? 'gu' : ((currentCategory === 'bollywood' || currentCategory === 'south') ? 'hi' : (currentCategory === 'hollywood' ? 'en' : (['gu','hi','en'].includes(selectedOrigLang) ? selectedOrigLang : 'hi')));
       const msg = document.getElementById('publishMsg');
       const sqlWrap = document.getElementById('rlsSqlWrap');
       const sqlBox = document.getElementById('rlsSqlBox');

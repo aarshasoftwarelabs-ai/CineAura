@@ -456,7 +456,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
                                       .fetchTmdbTrailerKey(widget.title);
                                   if (!context.mounted) return;
                                   final query =
-                                      '${widget.title.title} ${widget.title.releaseYear} ${widget.title.category.label} official trailer';
+                                      widget.title.officialTrailerSearchQuery;
                                   await Navigator.of(context).pushReplacement(
                                     MaterialPageRoute(
                                       builder: (_) => YoutubeTrailerPlayerScreen(

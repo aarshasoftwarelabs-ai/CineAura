@@ -7,7 +7,7 @@ create table if not exists public.titles (
   id uuid primary key default gen_random_uuid(),
   tmdb_id bigint unique,
   media_type text not null check (media_type in ('movie', 'series')),
-  category text not null check (category in ('hollywood', 'bollywood', 'gujarati', 'web_series')),
+  category text not null check (category in ('hollywood', 'bollywood', 'gujarati', 'south', 'web_series')),
   original_language text not null default 'en',
   title text not null,
   tagline text,

@@ -608,4 +608,85 @@ void main() {
     CatalogService.deduplicateHydratedByTmdbId(dupList);
     expect(dupList.length, equals(1));
   });
+
+  test('South Movies strictly exposes Hindi Dubbed and rejects Tamil/Kannada/Urdu trailers', () {
+    final southMovie = MediaTitle(
+      id: 'sb_south_1',
+      title: 'VRUSHAKARMA',
+      tagline: '',
+      overview: '',
+      category: MediaCategory.south,
+      languageLabel: 'Hindi Dubbed',
+      releaseYear: 2026,
+      rating: 8.5,
+      runtimeMinutes: 162,
+      posterUrl: '',
+      backdropUrl: '',
+      ambientColor: const Color(0xFF10B981),
+      genres: const ['Action'],
+      streamUrl: 'https://cdn.example.com/south.m3u8',
+      audioTracks: const [
+        AudioTrackSource(languageCode: 'ta', label: 'Tamil', streamUrl: 'bad'),
+        AudioTrackSource(languageCode: 'kn', label: 'Kannada', streamUrl: 'bad'),
+        AudioTrackSource(languageCode: 'ur', label: 'Urdu', streamUrl: 'bad'),
+        AudioTrackSource(
+          languageCode: 'hi',
+          label: 'Hindi Dubbed',
+          streamUrl: 'https://cdn.example.com/south.m3u8',
+          isDubbed: true,
+        ),
+      ],
+    );
+    expect(southMovie.category.label, equals('South Movies'));
+    expect(southMovie.effectiveAudioTracks.length, equals(1));
+    expect(southMovie.effectiveAudioTracks.first.languageCode, equals('hi'));
+    expect(
+      southMovie.effectiveAudioTracks.first.label,
+      equals('Hindi Dubbed'),
+    );
+
+    final pati = MediaTitle(
+      id: 'sb_pati',
+      title: 'PATI PATNI AUR WOH DO',
+      tagline: '',
+      overview: '',
+      category: MediaCategory.bollywood,
+      languageLabel: 'Hindi',
+      releaseYear: 2026,
+      rating: 8.0,
+      runtimeMinutes: 135,
+      posterUrl: '',
+      backdropUrl: '',
+      ambientColor: const Color(0xFFEF4444),
+      genres: const ['Comedy'],
+      streamUrl: '',
+      hasFullMovieVideo: false,
+    );
+    expect(
+      pati.officialTrailerSearchQuery,
+      equals('PATI PATNI AUR WOH DO 2026 Hindi official trailer'),
+    );
+
+    expect(
+      CatalogService.isAllowedAndMatchingTrailerTitle(
+        'Parimala and Co | Official Trailer | Jayaram | Urvasi | Tamil ZEE5 | Premieres 10th July',
+        'PATI PATNI AUR WOH DO',
+      ),
+      isFalse,
+    );
+    expect(
+      CatalogService.isAllowedAndMatchingTrailerTitle(
+        'Vrushakarma Official Kannada Trailer',
+        'VRUSHAKARMA',
+      ),
+      isFalse,
+    );
+    expect(
+      CatalogService.isAllowedAndMatchingTrailerTitle(
+        'Pati Patni Aur Woh Do | Official Trailer | Hindi',
+        'PATI PATNI AUR WOH DO',
+      ),
+      isTrue,
+    );
+  });
 }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 enum MediaCategory {
   all('All', 'all'),
   webSeries('Web Series', 'web_series'),
+  south('South Movies', 'south'),
   hollywood('Hollywood', 'hollywood'),
   bollywood('Bollywood', 'bollywood'),
   gujarati('Gujarati', 'gujarati');
@@ -240,12 +241,41 @@ class MediaTitle {
   bool get hasOfficialYoutubeFull =>
       youtubeFullVideoId != null && youtubeFullVideoId!.isNotEmpty;
 
-  /// Returns audio options enforced by language rules:
+  String get trailerLanguageHint => switch (category) {
+        MediaCategory.gujarati => 'Gujarati',
+        MediaCategory.bollywood => 'Hindi',
+        MediaCategory.south => 'Hindi dubbed',
+        MediaCategory.hollywood => 'Hindi dubbed',
+        MediaCategory.webSeries => 'Hindi',
+        MediaCategory.all => 'Hindi',
+      };
+
+  String get officialTrailerSearchQuery =>
+      '$title $releaseYear $trailerLanguageHint official trailer';
+
+  static const Set<String> allowedAudioCodes = {'gu', 'hi', 'en'};
+
+  /// Returns audio options enforced by language rules (NO Tamil/Kannada/Urdu):
   /// - Gujarati movies strictly stay in Gujarati
-  /// - Hollywood movies offer Hindi Dubbed + English
-  /// - Bollywood movies offer Hindi
+  /// - South & Hollywood movies expose Hindi Dubbed (plus English for Hollywood)
+  /// - Bollywood movies strictly offer Hindi
   List<AudioTrackSource> get effectiveAudioTracks {
-    if (audioTracks.isNotEmpty) return audioTracks;
+    final allowed = audioTracks
+        .where((t) => allowedAudioCodes.contains(t.languageCode.toLowerCase()))
+        .toList();
+    if (category == MediaCategory.gujarati) {
+      final guOnly = allowed.where((t) => t.languageCode == 'gu').toList();
+      if (guOnly.isNotEmpty) return guOnly;
+    } else if (category == MediaCategory.bollywood) {
+      final hiOnly = allowed.where((t) => t.languageCode == 'hi').toList();
+      if (hiOnly.isNotEmpty) return hiOnly;
+    } else if (category == MediaCategory.south) {
+      final hiOnly = allowed.where((t) => t.languageCode == 'hi').toList();
+      if (hiOnly.isNotEmpty) return hiOnly;
+    } else if (allowed.isNotEmpty) {
+      return allowed;
+    }
+
     if (category == MediaCategory.gujarati) {
       return [
         AudioTrackSource(
@@ -253,6 +283,17 @@ class MediaTitle {
           label: 'Gujarati',
           streamUrl: streamUrl,
           youtubeVideoId: youtubeFullVideoId,
+        ),
+      ];
+    }
+    if (category == MediaCategory.south) {
+      return [
+        AudioTrackSource(
+          languageCode: 'hi',
+          label: 'Hindi Dubbed',
+          streamUrl: streamUrl,
+          youtubeVideoId: youtubeFullVideoId,
+          isDubbed: true,
         ),
       ];
     }
