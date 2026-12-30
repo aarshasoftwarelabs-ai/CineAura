@@ -302,9 +302,93 @@ class CatalogService {
 
   final Map<String, String?> _trailerCache = {};
   final Map<String, List<CastMember>> _castCache = {};
+  final Map<String, List<SeasonInfo>> _seasonsCache = {};
+  final Map<String, SeasonInfo> _seasonDetailCache = {};
 
-  /// Fetches real Actors/Cast (with profile photos) and Official YouTube Trailer
-  /// from TMDB for any title (TMDB discovery, Supabase published, or Gcore upload).
+  Future<({String kind, String? numericId})> _resolveTmdbKindAndId(
+    MediaTitle title,
+  ) async {
+    String kind = title.isSeries ? 'tv' : 'movie';
+    String? numericId;
+    if (title.id.startsWith('tmdb_')) {
+      final parts = title.id.split('_');
+      if (parts.length >= 3) {
+        kind = parts[1] == 'tv' ? 'tv' : 'movie';
+        numericId = parts[2];
+      }
+    } else if (title.tmdbId != null && title.tmdbId! > 0) {
+      numericId = '${title.tmdbId}';
+    }
+    if (numericId != null) return (kind: kind, numericId: numericId);
+    if (!AppConfig.hasTmdb) return (kind: kind, numericId: null);
+
+    try {
+      final client = await _getTmdbClient();
+      final split = splitTitleAndYear(title.title);
+      if (split.query.isEmpty) return (kind: kind, numericId: null);
+      final yearParam = kind == 'tv' ? 'first_air_date_year' : 'year';
+      var searchResp = await client.get<Map<String, dynamic>>(
+        '${AppConfig.tmdbBaseUrl}/search/$kind',
+        queryParameters: {
+          if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
+          'query': split.query,
+          yearParam: ?split.year,
+          'include_adult': false,
+        },
+      );
+      var results =
+          (searchResp.data?['results'] as List<dynamic>?) ?? const [];
+      if (results.isEmpty && split.year != null) {
+        searchResp = await client.get<Map<String, dynamic>>(
+          '${AppConfig.tmdbBaseUrl}/search/$kind',
+          queryParameters: {
+            if (AppConfig.tmdbApiKey.isNotEmpty)
+              'api_key': AppConfig.tmdbApiKey,
+            'query': split.query,
+            'include_adult': false,
+          },
+        );
+        results = (searchResp.data?['results'] as List<dynamic>?) ?? const [];
+      }
+      if (results.isNotEmpty) {
+        final first = results.first as Map<String, dynamic>;
+        final foundId = (first['id'] as num?)?.toInt();
+        if (foundId != null && foundId > 0) {
+          numericId = '$foundId';
+        }
+      }
+    } catch (_) {}
+    return (kind: kind, numericId: numericId);
+  }
+
+  /// Returns cached or inline seasons for any web series (grouped cleanly).
+  List<SeasonInfo> cachedSeasonsFor(MediaTitle title) {
+    final cached = _seasonsCache[title.id];
+    if (cached != null && cached.isNotEmpty) return cached;
+    if (title.seasons.isNotEmpty) return title.seasons;
+    if (title.episodes.isNotEmpty) {
+      final grouped = <int, List<EpisodeItem>>{};
+      for (final ep in title.episodes) {
+        (grouped[ep.seasonNumber] ??= []).add(ep);
+      }
+      final nums = grouped.keys.toList()..sort();
+      return nums
+          .map(
+            (n) => SeasonInfo(
+              seasonNumber: n,
+              name: 'Season $n',
+              posterUrl: title.posterUrl,
+              episodeCount: grouped[n]!.length,
+              episodes: grouped[n]!,
+            ),
+          )
+          .toList();
+    }
+    return const [];
+  }
+
+  /// Fetches real Actors/Cast (with profile photos), Series Seasons, and
+  /// Official YouTube Trailer from TMDB for any title.
   Future<({List<CastMember> cast, String? trailerKey})>
       fetchTmdbDetailsAndCast(MediaTitle title) async {
     if (_castCache.containsKey(title.id)) {
@@ -320,55 +404,11 @@ class CatalogService {
       );
     }
 
-    String kind = title.isSeries ? 'tv' : 'movie';
-    String? numericId;
-    if (title.id.startsWith('tmdb_')) {
-      final parts = title.id.split('_');
-      if (parts.length >= 3) {
-        kind = parts[1] == 'tv' ? 'tv' : 'movie';
-        numericId = parts[2];
-      }
-    } else if (title.tmdbId != null && title.tmdbId! > 0) {
-      numericId = '${title.tmdbId}';
-    }
-
     try {
       final client = await _getTmdbClient();
-      if (numericId == null) {
-        final split = splitTitleAndYear(title.title);
-        final yearParam = kind == 'tv' ? 'first_air_date_year' : 'year';
-        var searchResp = await client.get<Map<String, dynamic>>(
-          '${AppConfig.tmdbBaseUrl}/search/$kind',
-          queryParameters: {
-            if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
-            'query': split.query,
-            yearParam: ?split.year,
-            'include_adult': false,
-          },
-        );
-        var results =
-            (searchResp.data?['results'] as List<dynamic>?) ?? const [];
-        if (results.isEmpty && split.year != null) {
-          searchResp = await client.get<Map<String, dynamic>>(
-            '${AppConfig.tmdbBaseUrl}/search/$kind',
-            queryParameters: {
-              if (AppConfig.tmdbApiKey.isNotEmpty)
-                'api_key': AppConfig.tmdbApiKey,
-              'query': split.query,
-              'include_adult': false,
-            },
-          );
-          results =
-              (searchResp.data?['results'] as List<dynamic>?) ?? const [];
-        }
-        if (results.isNotEmpty) {
-          final first = results.first as Map<String, dynamic>;
-          final foundId = (first['id'] as num?)?.toInt();
-          if (foundId != null && foundId > 0) {
-            numericId = '$foundId';
-          }
-        }
-      }
+      final resolved = await _resolveTmdbKindAndId(title);
+      final kind = resolved.kind;
+      final numericId = resolved.numericId;
 
       if (numericId == null) {
         return (
@@ -400,6 +440,63 @@ class CatalogService {
         );
       }).toList();
 
+      // Parse TV Seasons when this title is a Web Series
+      if (title.isSeries && data['seasons'] is List<dynamic>) {
+        final rawSeasons = (data['seasons'] as List<dynamic>)
+            .whereType<Map<String, dynamic>>()
+            .toList();
+        final filtered = rawSeasons
+            .where((s) => ((s['season_number'] as num?)?.toInt() ?? 0) > 0)
+            .toList();
+        final sourceSeasons = filtered.isNotEmpty ? filtered : rawSeasons;
+        final existingByNum = {
+          for (final s in title.seasons) s.seasonNumber: s,
+        };
+        final epBySeason = <int, List<EpisodeItem>>{};
+        for (final ep in title.episodes) {
+          (epBySeason[ep.seasonNumber] ??= []).add(ep);
+        }
+
+        final parsedSeasons = sourceSeasons.map((s) {
+          final numVal = (s['season_number'] as num?)?.toInt() ?? 1;
+          final existing = existingByNum[numVal];
+          final posterPath = s['poster_path'] as String?;
+          final airStr = s['air_date'] as String?;
+          final airDate =
+              (airStr != null && airStr.isNotEmpty)
+                  ? DateTime.tryParse(airStr)
+                  : existing?.airDate;
+          final rawName = (s['name'] as String?)?.trim() ?? '';
+          final name = rawName.isNotEmpty ? rawName : 'Season $numVal';
+          final ov = ((s['overview'] as String?) ?? '').trim();
+          final poster = posterPath != null
+              ? '${AppConfig.tmdbImageBase}$posterPath'
+              : (existing?.posterUrl.isNotEmpty == true
+                  ? existing!.posterUrl
+                  : title.posterUrl);
+          return SeasonInfo(
+            seasonNumber: numVal,
+            name: name,
+            overview: ov.isNotEmpty ? ov : (existing?.overview ?? title.overview),
+            posterUrl: poster,
+            airDate: airDate,
+            episodeCount:
+                (s['episode_count'] as num?)?.toInt() ??
+                existing?.episodeCount ??
+                0,
+            trailerYoutubeKey: existing?.trailerYoutubeKey,
+            episodes:
+                existing?.episodes.isNotEmpty == true
+                    ? existing!.episodes
+                    : (epBySeason[numVal] ?? const []),
+          );
+        }).toList()
+          ..sort((a, b) => a.seasonNumber.compareTo(b.seasonNumber));
+        if (parsedSeasons.isNotEmpty) {
+          _seasonsCache[title.id] = parsedSeasons;
+        }
+      }
+
       // Parse & verify Official YouTube Trailer (rejects Tamil/Kannada/Urdu or mismatched trailers)
       final rawVideos =
           (data['videos']?['results'] as List<dynamic>?) ?? const [];
@@ -414,6 +511,134 @@ class CatalogService {
       return (cast: castList, trailerKey: verifiedKey);
     } catch (_) {
       return (cast: _fallbackCastFor(title), trailerKey: null);
+    }
+  }
+
+  /// Fetches real episodes and the season-specific verified YouTube trailer
+  /// for a given [seasonNumber] of any Web Series.
+  Future<SeasonInfo?> fetchTmdbSeasonDetails(
+    MediaTitle title,
+    int seasonNumber,
+  ) async {
+    final cacheKey = '${title.id}_s$seasonNumber';
+    final cachedDetail = _seasonDetailCache[cacheKey];
+    if (cachedDetail != null) return cachedDetail;
+
+    final existingSeasons = cachedSeasonsFor(title);
+    final baseSeason = existingSeasons
+        .where((s) => s.seasonNumber == seasonNumber)
+        .firstOrNull;
+    final uploadedEps = title.episodes
+        .where((e) => e.seasonNumber == seasonNumber)
+        .toList();
+
+    if (!AppConfig.hasTmdb) {
+      final fallback = baseSeason ??
+          SeasonInfo(
+            seasonNumber: seasonNumber,
+            name: 'Season $seasonNumber',
+            posterUrl: title.posterUrl,
+            episodeCount: uploadedEps.length,
+            episodes: uploadedEps,
+          );
+      return fallback;
+    }
+
+    try {
+      final resolved = await _resolveTmdbKindAndId(title);
+      if (resolved.numericId == null) {
+        return baseSeason;
+      }
+      final client = await _getTmdbClient();
+      final resp = await client.get<Map<String, dynamic>>(
+        '${AppConfig.tmdbBaseUrl}/tv/${resolved.numericId}/season/$seasonNumber',
+        queryParameters: {
+          if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
+          'append_to_response': 'videos',
+        },
+      );
+      final data = resp.data ?? const {};
+      final rawEps = (data['episodes'] as List<dynamic>?) ?? const [];
+      final uploadedByNum = {
+        for (final ep in uploadedEps) ep.episodeNumber: ep,
+      };
+
+      final episodes = rawEps.whereType<Map<String, dynamic>>().map((ep) {
+        final epNum = (ep['episode_number'] as num?)?.toInt() ?? 1;
+        final existingEp = uploadedByNum[epNum];
+        final still = ep['still_path'] as String?;
+        return EpisodeItem(
+          id: existingEp?.id ?? 'tmdb_s${seasonNumber}_e$epNum',
+          seasonNumber: seasonNumber,
+          episodeNumber: epNum,
+          title:
+              ((ep['name'] as String?)?.trim().isNotEmpty == true)
+                  ? ep['name'] as String
+                  : (existingEp?.title ?? 'Episode $epNum'),
+          overview:
+              ((ep['overview'] as String?)?.trim().isNotEmpty == true)
+                  ? ep['overview'] as String
+                  : (existingEp?.overview ?? ''),
+          stillUrl:
+              still != null
+                  ? '${AppConfig.tmdbImageBase}$still'
+                  : (existingEp?.stillUrl ??
+                      baseSeason?.posterUrl ??
+                      title.posterUrl),
+          runtimeMinutes:
+              (ep['runtime'] as num?)?.toInt() ??
+              existingEp?.runtimeMinutes ??
+              title.runtimeMinutes,
+          streamUrl: existingEp?.streamUrl ?? '',
+          fileSizeMb: existingEp?.fileSizeMb ?? 350,
+          isDownloadable: existingEp?.isDownloadable ?? false,
+        );
+      }).toList()
+        ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
+
+      // Prefer uploaded episode streams if TMDB returned none.
+      final mergedEpisodes = episodes.isNotEmpty ? episodes : uploadedEps;
+
+      final seasonVideos =
+          (data['videos']?['results'] as List<dynamic>?) ?? const [];
+      var verifiedSeasonTrailer = await _pickVerifiedTrailerKey(
+        rawVideos: seasonVideos,
+        presetKey: baseSeason?.trailerYoutubeKey,
+        title: title,
+        seasonNumber: seasonNumber,
+      );
+      if (verifiedSeasonTrailer == null && seasonNumber == 1) {
+        verifiedSeasonTrailer = await fetchTmdbTrailerKey(title);
+      }
+
+      final posterPath = data['poster_path'] as String?;
+      final airStr = data['air_date'] as String?;
+      final info = SeasonInfo(
+        seasonNumber: seasonNumber,
+        name:
+            ((data['name'] as String?)?.trim().isNotEmpty == true)
+                ? data['name'] as String
+                : (baseSeason?.name ?? 'Season $seasonNumber'),
+        overview:
+            ((data['overview'] as String?)?.trim().isNotEmpty == true)
+                ? data['overview'] as String
+                : (baseSeason?.overview ?? title.overview),
+        posterUrl:
+            posterPath != null
+                ? '${AppConfig.tmdbImageBase}$posterPath'
+                : (baseSeason?.posterUrl ?? title.posterUrl),
+        airDate:
+            (airStr != null && airStr.isNotEmpty)
+                ? DateTime.tryParse(airStr)
+                : baseSeason?.airDate,
+        episodeCount: mergedEpisodes.length,
+        trailerYoutubeKey: verifiedSeasonTrailer,
+        episodes: mergedEpisodes,
+      );
+      _seasonDetailCache[cacheKey] = info;
+      return info;
+    } catch (_) {
+      return baseSeason;
     }
   }
 
@@ -509,6 +734,7 @@ class CatalogService {
     required List<dynamic> rawVideos,
     required String? presetKey,
     required MediaTitle title,
+    int? seasonNumber,
   }) async {
     final candidates = <String>[];
     if (presetKey != null && presetKey.trim().isNotEmpty) {
@@ -541,6 +767,12 @@ class CatalogService {
       if (type == 'teaser') score += 4;
       if (preferredLangs.contains(isoLang)) score += 6;
       if (vName.contains('hindi') || vName.contains('gujarati')) score += 4;
+      if (seasonNumber != null &&
+          (vName.contains('season $seasonNumber') ||
+              vName.contains('s$seasonNumber') ||
+              vName.contains('s0$seasonNumber'))) {
+        score += 8;
+      }
       parsed.add((key: key, score: score));
     }
     parsed.sort((a, b) => b.score.compareTo(a.score));
@@ -753,6 +985,19 @@ class CatalogService {
         );
       }).toList();
 
+      final seasonNums = episodes.map((e) => e.seasonNumber).toSet().toList()..sort();
+      final tvmSeasons = seasonNums
+          .map(
+            (n) => SeasonInfo(
+              seasonNumber: n,
+              name: 'Season $n',
+              posterUrl: image,
+              episodeCount: episodes.where((e) => e.seasonNumber == n).length,
+              episodes: episodes.where((e) => e.seasonNumber == n).toList(),
+            ),
+          )
+          .toList();
+
       return [
         MediaTitle(
           id: 'tvmaze_${data['id']}',
@@ -761,7 +1006,7 @@ class CatalogService {
           overview: ((data['summary'] as String?) ?? '')
               .replaceAll(RegExp(r'<[^>]*>'), ''),
           category: MediaCategory.webSeries,
-          languageLabel: data['language'] as String? ?? 'English',
+          languageLabel: 'English',
           releaseYear: 2026,
           rating: ((data['rating']?['average'] as num?)?.toDouble()) ?? 7.6,
           runtimeMinutes: 50,
@@ -775,6 +1020,7 @@ class CatalogService {
           hasFullMovieVideo: false,
           isSeries: true,
           fileSizeMb: 340,
+          seasons: tvmSeasons,
           episodes: episodes,
         ),
       ];
@@ -792,7 +1038,7 @@ class CatalogService {
       while (offset < maxRows) {
         final batch = await Supabase.instance.client
             .from('titles')
-            .select('*, video_sources(*)')
+            .select('*, video_sources(*), seasons(*), episodes(*)')
             .inFilter('status', ['released', 'upcoming'])
             .order('created_at', ascending: false)
             .range(offset, offset + pageSize - 1);
@@ -893,6 +1139,60 @@ class CatalogService {
             (primaryStream.isNotEmpty ||
                 (primaryYtId != null && primaryYtId.isNotEmpty));
 
+        // Parse uploaded seasons & episodes when present on Supabase series
+        final rawSeasons = (r['seasons'] as List<dynamic>?) ?? const [];
+        final rawEpisodes = (r['episodes'] as List<dynamic>?) ?? const [];
+        final seasonNumById = <String, int>{};
+        for (final sRaw in rawSeasons) {
+          final s = sRaw as Map<String, dynamic>;
+          final sid = s['id'] as String?;
+          final snum = (s['season_number'] as num?)?.toInt() ?? 1;
+          if (sid != null) seasonNumById[sid] = snum;
+        }
+        final sourceByEpId = <String, Map<String, dynamic>>{};
+        for (final sRaw in rawSources) {
+          final s = sRaw as Map<String, dynamic>;
+          final epId = s['episode_id'] as String?;
+          if (epId != null && epId.isNotEmpty) sourceByEpId[epId] = s;
+        }
+        final sbEpisodes = rawEpisodes.whereType<Map<String, dynamic>>().map((ep) {
+          final epId = ep['id'] as String? ?? '';
+          final epSrc = sourceByEpId[epId];
+          final epStream = (epSrc?['stream_url'] as String?) ?? '';
+          final epSeason = seasonNumById[ep['season_id']] ?? 1;
+          return EpisodeItem(
+            id: epId,
+            seasonNumber: epSeason,
+            episodeNumber: (ep['episode_number'] as num?)?.toInt() ?? 1,
+            title: (ep['name'] as String?) ?? 'Episode',
+            overview: (ep['overview'] as String?) ?? '',
+            stillUrl: (ep['still_url'] as String?) ?? '',
+            runtimeMinutes: (ep['runtime_minutes'] as num?)?.toInt() ?? 45,
+            streamUrl: epStream,
+            introStartSec: (ep['intro_start_sec'] as num?)?.toInt() ?? 15,
+            introEndSec: (ep['intro_end_sec'] as num?)?.toInt() ?? 75,
+            fileSizeMb: (epSrc?['file_size_mb'] as num?)?.toInt() ?? 450,
+            isDownloadable: (epSrc?['is_downloadable'] as bool?) ?? false,
+          );
+        }).toList()
+          ..sort((a, b) {
+            final sCmp = a.seasonNumber.compareTo(b.seasonNumber);
+            return sCmp != 0 ? sCmp : a.episodeNumber.compareTo(b.episodeNumber);
+          });
+        final sbSeasons = rawSeasons.whereType<Map<String, dynamic>>().map((s) {
+          final snum = (s['season_number'] as num?)?.toInt() ?? 1;
+          final eps = sbEpisodes.where((e) => e.seasonNumber == snum).toList();
+          final airStr = s['air_date'] as String?;
+          return SeasonInfo(
+            seasonNumber: snum,
+            name: (s['name'] as String?) ?? 'Season $snum',
+            airDate: airStr != null ? DateTime.tryParse(airStr) : null,
+            episodeCount: eps.length,
+            episodes: eps,
+          );
+        }).toList()
+          ..sort((a, b) => a.seasonNumber.compareTo(b.seasonNumber));
+
         final origLang = ((r['original_language'] as String?) ?? 'hi').toLowerCase();
         final displayLang = switch (category) {
           MediaCategory.gujarati => 'Gujarati',
@@ -937,6 +1237,8 @@ class CatalogService {
           youtubeFullVideoId: primaryYtId,
           trailerYoutubeKey: r['trailer_yt_key'] as String?,
           audioTracks: filteredTracks,
+          seasons: sbSeasons,
+          episodes: sbEpisodes,
           isDownloadable: downloadable,
           isSeries: r['media_type'] == 'series',
           isUpcoming: upcomingByDate,
@@ -1165,6 +1467,7 @@ class CatalogService {
         youtubeFullVideoId: m.youtubeFullVideoId,
         audioTracks: cleanedTracks,
         cast: m.cast,
+        seasons: m.seasons,
         episodes: m.episodes,
         chapters: m.chapters,
       );
@@ -1435,6 +1738,7 @@ class CatalogService {
             youtubeFullVideoId: m.youtubeFullVideoId,
             audioTracks: m.audioTracks,
             cast: m.cast,
+            seasons: m.seasons,
             episodes: m.episodes,
             chapters: m.chapters,
           );
@@ -1500,6 +1804,7 @@ class CatalogService {
             youtubeFullVideoId: m.youtubeFullVideoId,
             audioTracks: m.audioTracks,
             cast: m.cast,
+            seasons: m.seasons,
             episodes: m.episodes,
             chapters: m.chapters,
           );

@@ -36,7 +36,12 @@ class _DetailScreenState extends State<DetailScreen> {
   int _selectedSeason = 1;
   int _selectedAudioIdx = 0;
   bool _loadingTrailer = false;
+  bool _loadingSeasonTrailer = false;
+  bool _loadingSeasons = false;
+  bool _loadingSeasonEps = false;
   List<CastMember> _cast = const [];
+  List<SeasonInfo> _seasonsList = const [];
+  final Map<int, SeasonInfo> _loadedSeasonDetails = {};
   bool _loadingCast = true;
   Offset _tilt = Offset.zero;
   Timer? _countdownTimer;
@@ -44,6 +49,13 @@ class _DetailScreenState extends State<DetailScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.title.isSeries) {
+      _seasonsList = CatalogService.instance.cachedSeasonsFor(widget.title);
+      if (_seasonsList.isNotEmpty) {
+        _selectedSeason = _seasonsList.first.seasonNumber;
+      }
+      _loadingSeasons = _seasonsList.isEmpty;
+    }
     _loadCastAndDetails();
     if (widget.title.isComingSoon && widget.title.releaseDate != null) {
       _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -67,17 +79,83 @@ class _DetailScreenState extends State<DetailScreen> {
       _cast = res.cast;
       _loadingCast = false;
     });
+
+    if (widget.title.isSeries) {
+      var seasons = CatalogService.instance.cachedSeasonsFor(widget.title);
+      if (seasons.isEmpty) {
+        seasons = [
+          SeasonInfo(
+            seasonNumber: 1,
+            name: 'Season 1',
+            overview: widget.title.overview,
+            posterUrl: widget.title.posterUrl,
+            episodeCount: widget.title.episodes.length,
+            episodes: widget.title.episodes,
+          ),
+        ];
+      }
+      if (!mounted) return;
+      final selected = seasons.any((s) => s.seasonNumber == _selectedSeason)
+          ? _selectedSeason
+          : seasons.first.seasonNumber;
+      setState(() {
+        _seasonsList = seasons;
+        _selectedSeason = selected;
+        _loadingSeasons = false;
+      });
+      await _loadSeasonDetails(selected);
+    }
   }
 
-  List<int> get _seasons {
-    final set = widget.title.episodes.map((e) => e.seasonNumber).toSet().toList()
-      ..sort();
-    return set.isEmpty ? [1] : set;
+  Future<void> _loadSeasonDetails(int seasonNum) async {
+    if (_loadedSeasonDetails.containsKey(seasonNum)) return;
+    setState(() => _loadingSeasonEps = true);
+    final info = await CatalogService.instance.fetchTmdbSeasonDetails(
+      widget.title,
+      seasonNum,
+    );
+    if (!mounted) return;
+    setState(() {
+      if (info != null) {
+        _loadedSeasonDetails[seasonNum] = info;
+      }
+      _loadingSeasonEps = false;
+    });
   }
 
-  List<EpisodeItem> get _seasonEpisodes => widget.title.episodes
-      .where((e) => e.seasonNumber == _selectedSeason)
-      .toList();
+  List<SeasonInfo> get _effectiveSeasons {
+    if (_seasonsList.isNotEmpty) return _seasonsList;
+    final cached = CatalogService.instance.cachedSeasonsFor(widget.title);
+    if (cached.isNotEmpty) return cached;
+    return [
+      SeasonInfo(
+        seasonNumber: 1,
+        name: 'Season 1',
+        overview: widget.title.overview,
+        posterUrl: widget.title.posterUrl,
+        episodeCount: widget.title.episodes.length,
+        episodes: widget.title.episodes,
+      ),
+    ];
+  }
+
+  SeasonInfo get _activeSeason {
+    final loaded = _loadedSeasonDetails[_selectedSeason];
+    if (loaded != null) return loaded;
+    final list = _effectiveSeasons;
+    return list.firstWhere(
+      (s) => s.seasonNumber == _selectedSeason,
+      orElse: () => list.first,
+    );
+  }
+
+  List<EpisodeItem> get _seasonEpisodes {
+    final active = _activeSeason;
+    if (active.episodes.isNotEmpty) return active.episodes;
+    return widget.title.episodes
+        .where((e) => e.seasonNumber == _selectedSeason)
+        .toList();
+  }
 
   AudioTrackSource get _activeAudioTrack {
     final tracks = widget.title.effectiveAudioTracks;
@@ -130,14 +208,74 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 
+  Future<void> _handleSeasonTrailerTap(SeasonInfo season) async {
+    if (_loadingSeasonTrailer) return;
+    HapticFeedback.selectionClick();
+    setState(() => _loadingSeasonTrailer = true);
+    final detail =
+        _loadedSeasonDetails[season.seasonNumber] ??
+        await CatalogService.instance.fetchTmdbSeasonDetails(
+          widget.title,
+          season.seasonNumber,
+        );
+    String? key = detail?.trailerYoutubeKey ?? season.trailerYoutubeKey;
+    if (key == null && season.seasonNumber == 1) {
+      key = await CatalogService.instance.fetchTmdbTrailerKey(widget.title);
+    }
+    if (!mounted) return;
+    if (detail != null) {
+      _loadedSeasonDetails[season.seasonNumber] = detail;
+    }
+    setState(() => _loadingSeasonTrailer = false);
+
+    final seasonTitle = MediaTitle(
+      id: '${widget.title.id}_s${season.seasonNumber}',
+      title: '${widget.title.title} • SEASON ${season.seasonNumber}',
+      tagline: season.name,
+      overview:
+          season.overview.isNotEmpty ? season.overview : widget.title.overview,
+      category: widget.title.category,
+      languageLabel: widget.title.languageLabel,
+      releaseYear: season.airDate?.year ?? widget.title.releaseYear,
+      rating: widget.title.rating,
+      runtimeMinutes: widget.title.runtimeMinutes,
+      posterUrl:
+          season.posterUrl.isNotEmpty ? season.posterUrl : widget.title.posterUrl,
+      backdropUrl: widget.title.backdropUrl,
+      ambientColor: widget.title.ambientColor,
+      genres: widget.title.genres,
+      streamUrl: widget.title.streamUrl,
+      hasFullMovieVideo: widget.title.hasFullMovieVideo,
+      isSeries: true,
+      tmdbId: widget.title.tmdbId,
+    );
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => YoutubeTrailerPlayerScreen(
+          title: seasonTitle,
+          videoId: key,
+          fallbackSearchQuery: season.seasonTrailerSearchQuery(widget.title),
+          isFullMovie: false,
+          audioLabel: _activeAudioTrack.label,
+          onWatchFullMovie:
+              widget.title.isFullVideoReady ? _handleWatchTap : null,
+        ),
+      ),
+    );
+  }
+
   String _cleanMetadataSummary() {
+    final durLabel = (widget.title.isSeries && _effectiveSeasons.isNotEmpty)
+        ? '${_effectiveSeasons.length} ${_effectiveSeasons.length == 1 ? 'Season' : 'Seasons'}'
+        : widget.title.durationLabel;
     final parts = <String>[
       '${widget.title.releaseYear}',
       widget.title.category.label,
       if (widget.title.languageLabel.toLowerCase() !=
           widget.title.category.label.toLowerCase())
         widget.title.languageLabel,
-      widget.title.durationLabel,
+      durLabel,
     ];
     return parts.join(' • ');
   }
@@ -822,67 +960,407 @@ class _DetailScreenState extends State<DetailScreen> {
                         ),
                       ),
 
-                    if (widget.title.isSeries &&
-                        widget.title.episodes.isNotEmpty) ...[
+                    if (widget.title.isSeries) ...[
                       const SizedBox(height: 24),
-                      SizedBox(
-                        height: 36,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _seasons.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 8),
-                          itemBuilder: (context, idx) {
-                            final s = _seasons[idx];
-                            final active = s == _selectedSeason;
-                            return GestureDetector(
-                              onTap: () => setState(() => _selectedSeason = s),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 7,
+                      Row(
+                        children: [
+                          const Text(
+                            'Seasons & Trailers',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: CineAuraTheme.primaryViolet.withValues(
+                                alpha: 0.22,
+                              ),
+                              borderRadius: BorderRadius.circular(99),
+                              border: Border.all(
+                                color: CineAuraTheme.primaryViolet.withValues(
+                                  alpha: 0.55,
                                 ),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(99),
-                                  color: active
-                                      ? CineAuraTheme.primaryViolet.withValues(
-                                          alpha: 0.28,
-                                        )
-                                      : Colors.white.withValues(alpha: 0.07),
-                                  border: Border.all(
+                              ),
+                            ),
+                            child: Text(
+                              '${_effectiveSeasons.length} ${_effectiveSeasons.length == 1 ? 'Season' : 'Seasons'}',
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: CineAuraTheme.goldHighlight,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      if (_loadingSeasons)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: LinearProgressIndicator(
+                            minHeight: 2.5,
+                            color: CineAuraTheme.primaryViolet,
+                            backgroundColor: Colors.white12,
+                          ),
+                        )
+                      else ...[
+                        SizedBox(
+                          height: 38,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: _effectiveSeasons.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 8),
+                            itemBuilder: (context, idx) {
+                              final season = _effectiveSeasons[idx];
+                              final active =
+                                  season.seasonNumber == _selectedSeason;
+                              final isNewest =
+                                  _effectiveSeasons.length > 1 &&
+                                  idx == _effectiveSeasons.length - 1;
+                              final badgeText = season.isUpcoming
+                                  ? 'SOON'
+                                  : (isNewest ? 'NEW' : null);
+                              return GestureDetector(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(
+                                    () => _selectedSeason = season.seasonNumber,
+                                  );
+                                  _loadSeasonDetails(season.seasonNumber);
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 220),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 15,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(99),
                                     color: active
                                         ? CineAuraTheme.primaryViolet
-                                        : Colors.white.withValues(alpha: 0.14),
+                                            .withValues(alpha: 0.3)
+                                        : Colors.white.withValues(alpha: 0.07),
+                                    border: Border.all(
+                                      color: active
+                                          ? CineAuraTheme.goldHighlight
+                                          : Colors.white.withValues(
+                                              alpha: 0.14,
+                                            ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        'Season ${season.seasonNumber}',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: active
+                                              ? FontWeight.w800
+                                              : FontWeight.w600,
+                                          color: active
+                                              ? CineAuraTheme.goldHighlight
+                                              : Colors.white,
+                                        ),
+                                      ),
+                                      if (badgeText != null) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 1.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: season.isUpcoming
+                                                ? CineAuraTheme.accentAmber
+                                                : CineAuraTheme.primaryViolet,
+                                            borderRadius:
+                                                BorderRadius.circular(99),
+                                          ),
+                                          child: Text(
+                                            badgeText,
+                                            style: TextStyle(
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w900,
+                                              color: season.isUpcoming
+                                                  ? Colors.black
+                                                  : Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
-                                child: Text(
-                                  'Season $s',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: active
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    color: Colors.white,
-                                  ),
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Builder(
+                          builder: (context) {
+                            final season = _activeSeason;
+                            final isNewest =
+                                _effectiveSeasons.length > 1 &&
+                                season.seasonNumber ==
+                                    _effectiveSeasons.last.seasonNumber;
+                            final trailerBtnLabel = (season.isUpcoming ||
+                                    isNewest)
+                                ? 'New Season ${season.seasonNumber} Trailer'
+                                : 'Season ${season.seasonNumber} Trailer';
+                            final epsCount = _seasonEpisodes.isNotEmpty
+                                ? _seasonEpisodes.length
+                                : season.episodeCount;
+                            return Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: CineAuraTheme.smokedCharcoal,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: season.isUpcoming
+                                      ? CineAuraTheme.accentAmber.withValues(
+                                          alpha: 0.55,
+                                        )
+                                      : CineAuraTheme.primaryViolet.withValues(
+                                          alpha: 0.4,
+                                        ),
                                 ),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: SizedBox(
+                                      width: 78,
+                                      height: 112,
+                                      child: PosterImage(
+                                        url: season.posterUrl.isNotEmpty
+                                            ? season.posterUrl
+                                            : widget.title.posterUrl,
+                                        memCacheWidth: 260,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                season.name,
+                                                maxLines: 1,
+                                                overflow:
+                                                    TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 14.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            ),
+                                            if (season.isUpcoming || isNewest)
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 7,
+                                                  vertical: 2,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: season.isUpcoming
+                                                      ? CineAuraTheme
+                                                          .accentAmber
+                                                          .withValues(
+                                                            alpha: 0.22,
+                                                          )
+                                                      : CineAuraTheme
+                                                          .primaryViolet
+                                                          .withValues(
+                                                            alpha: 0.26,
+                                                          ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(99),
+                                                ),
+                                                child: Text(
+                                                  season.isUpcoming
+                                                      ? 'COMING SOON'
+                                                      : 'NEW SEASON',
+                                                  style: TextStyle(
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: season.isUpcoming
+                                                        ? CineAuraTheme
+                                                            .goldHighlight
+                                                        : const Color(
+                                                            0xFFD8B4FE,
+                                                          ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          [
+                                            if (season.airDate != null)
+                                              '${season.airDate!.year}',
+                                            if (epsCount > 0)
+                                              '$epsCount Episodes',
+                                            widget.title.languageLabel,
+                                          ].join(' • '),
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: Color(0xFF9CA3AF),
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          season.overview.isNotEmpty
+                                              ? season.overview
+                                              : widget.title.overview,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: Color(0xFFD1D5DB),
+                                            height: 1.35,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        GestureDetector(
+                                          onTap: () =>
+                                              _handleSeasonTrailerTap(season),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 8,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              gradient: CineAuraTheme
+                                                  .primaryCtaGradient,
+                                              borderRadius:
+                                                  BorderRadius.circular(99),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                if (_loadingSeasonTrailer)
+                                                  const SizedBox(
+                                                    width: 14,
+                                                    height: 14,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: Colors.black,
+                                                    ),
+                                                  )
+                                                else
+                                                  const Icon(
+                                                    Icons.play_arrow_rounded,
+                                                    color: Colors.black,
+                                                    size: 16,
+                                                  ),
+                                                const SizedBox(width: 5),
+                                                Flexible(
+                                                  child: Text(
+                                                    trailerBtnLabel,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      color: Colors.black,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
                             );
                           },
                         ),
-                      ),
+                      ],
                       const SizedBox(height: 16),
-                      Text(
-                        'Episodes (${_seasonEpisodes.length})',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
+                      Row(
+                        children: [
+                          Text(
+                            'Season $_selectedSeason Episodes (${_seasonEpisodes.length})',
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          if (_loadingSeasonEps) ...[
+                            const SizedBox(width: 10),
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: CineAuraTheme.primaryViolet,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
+                      if (_seasonEpisodes.isEmpty && !_loadingSeasonEps)
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: CineAuraTheme.smokedCharcoal,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.08),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.upcoming_rounded,
+                                color: CineAuraTheme.goldHighlight,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Season $_selectedSeason episodes are arriving soon — tap Season $_selectedSeason Trailer above to watch preview!',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFFD1D5DB),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ..._seasonEpisodes.map((ep) {
                         final epDl = vault.getById(
                           '${widget.title.id}_ep_${ep.id}',
                         );
+                        final hasEpStream = ep.streamUrl.trim().isNotEmpty;
                         return Container(
                           margin: const EdgeInsets.only(bottom: 12),
                           padding: const EdgeInsets.all(10),
@@ -894,11 +1372,25 @@ class _DetailScreenState extends State<DetailScreen> {
                             ),
                           ),
                           child: InkWell(
-                            onTap: () => widget.onPlay(
-                              widget.title,
-                              episode: ep,
-                              audioTrack: _activeAudioTrack,
-                            ),
+                            onTap: () {
+                              if (hasEpStream) {
+                                widget.onPlay(
+                                  widget.title,
+                                  episode: ep,
+                                  audioTrack: _activeAudioTrack,
+                                );
+                              } else {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Full Episode ${ep.episodeNumber} coming soon — playing Season $_selectedSeason Trailer!',
+                                    ),
+                                    duration: const Duration(seconds: 2),
+                                  ),
+                                );
+                                _handleSeasonTrailerTap(_activeSeason);
+                              }
+                            },
                             child: Row(
                               children: [
                                 ClipRRect(
@@ -910,7 +1402,13 @@ class _DetailScreenState extends State<DetailScreen> {
                                       fit: StackFit.expand,
                                       children: [
                                         PosterImage(
-                                          url: ep.stillUrl,
+                                          url: ep.stillUrl.isNotEmpty
+                                              ? ep.stillUrl
+                                              : (_activeSeason
+                                                      .posterUrl
+                                                      .isNotEmpty
+                                                  ? _activeSeason.posterUrl
+                                                  : widget.title.posterUrl),
                                           memCacheWidth: 320,
                                         ),
                                         Center(
@@ -922,10 +1420,15 @@ class _DetailScreenState extends State<DetailScreen> {
                                               ),
                                               shape: BoxShape.circle,
                                             ),
-                                            child: const Icon(
-                                              Icons.play_arrow_rounded,
+                                            child: Icon(
+                                              hasEpStream
+                                                  ? Icons.play_arrow_rounded
+                                                  : Icons
+                                                      .ondemand_video_rounded,
                                               size: 18,
-                                              color: Colors.white,
+                                              color: hasEpStream
+                                                  ? Colors.white
+                                                  : CineAuraTheme.goldHighlight,
                                             ),
                                           ),
                                         ),
@@ -941,6 +1444,8 @@ class _DetailScreenState extends State<DetailScreen> {
                                     children: [
                                       Text(
                                         '${ep.episodeNumber}. ${ep.title}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           fontSize: 13.5,
                                           fontWeight: FontWeight.w700,
@@ -949,15 +1454,21 @@ class _DetailScreenState extends State<DetailScreen> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        '${ep.runtimeMinutes}m • ${ep.fileSizeMb} MB',
-                                        style: const TextStyle(
+                                        hasEpStream
+                                            ? '${ep.runtimeMinutes}m • Ready'
+                                            : '${ep.runtimeMinutes}m • Watch Season $_selectedSeason Trailer',
+                                        style: TextStyle(
                                           fontSize: 11.5,
-                                          color: Color(0xFF9CA3AF),
+                                          color: hasEpStream
+                                              ? CineAuraTheme.successGreen
+                                              : const Color(0xFF9CA3AF),
                                         ),
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
-                                        ep.overview,
+                                        ep.overview.isNotEmpty
+                                            ? ep.overview
+                                            : 'Episode ${ep.episodeNumber} of Season $_selectedSeason.',
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
@@ -968,38 +1479,40 @@ class _DetailScreenState extends State<DetailScreen> {
                                     ],
                                   ),
                                 ),
-                                IconButton(
-                                  onPressed: () {
-                                    HapticFeedback.selectionClick();
-                                    if (epDl == null) {
-                                      vault.startDownload(
-                                        title: widget.title,
-                                        episode: ep,
-                                      );
-                                    } else if (!epDl.isCompleted) {
-                                      vault.pauseDownload(epDl.id);
-                                    }
-                                  },
-                                  icon: epDl != null && !epDl.isCompleted
-                                      ? SizedBox(
-                                          width: 20,
-                                          height: 20,
-                                          child: CircularProgressIndicator(
-                                            value: epDl.progress,
-                                            strokeWidth: 2.2,
-                                            color: CineAuraTheme.primaryViolet,
+                                if (hasEpStream && ep.isDownloadable)
+                                  IconButton(
+                                    onPressed: () {
+                                      HapticFeedback.selectionClick();
+                                      if (epDl == null) {
+                                        vault.startDownload(
+                                          title: widget.title,
+                                          episode: ep,
+                                        );
+                                      } else if (!epDl.isCompleted) {
+                                        vault.pauseDownload(epDl.id);
+                                      }
+                                    },
+                                    icon: epDl != null && !epDl.isCompleted
+                                        ? SizedBox(
+                                            width: 20,
+                                            height: 20,
+                                            child: CircularProgressIndicator(
+                                              value: epDl.progress,
+                                              strokeWidth: 2.2,
+                                              color:
+                                                  CineAuraTheme.primaryViolet,
+                                            ),
+                                          )
+                                        : Icon(
+                                            epDl?.isCompleted == true
+                                                ? Icons.check_circle_rounded
+                                                : Icons
+                                                    .arrow_circle_down_rounded,
+                                            color: epDl?.isCompleted == true
+                                                ? CineAuraTheme.successGreen
+                                                : Colors.white70,
                                           ),
-                                        )
-                                      : Icon(
-                                          epDl?.isCompleted == true
-                                              ? Icons.check_circle_rounded
-                                              : Icons
-                                                  .arrow_circle_down_rounded,
-                                          color: epDl?.isCompleted == true
-                                              ? CineAuraTheme.successGreen
-                                              : Colors.white70,
-                                        ),
-                                ),
+                                  ),
                               ],
                             ),
                           ),

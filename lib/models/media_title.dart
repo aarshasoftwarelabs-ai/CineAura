@@ -97,6 +97,39 @@ class EpisodeItem {
   final bool isDownloadable;
 }
 
+class SeasonInfo {
+  const SeasonInfo({
+    required this.seasonNumber,
+    required this.name,
+    this.overview = '',
+    this.posterUrl = '',
+    this.airDate,
+    this.episodeCount = 0,
+    this.trailerYoutubeKey,
+    this.episodes = const [],
+  });
+
+  final int seasonNumber;
+  final String name;
+  final String overview;
+  final String posterUrl;
+  final DateTime? airDate;
+  final int episodeCount;
+  final String? trailerYoutubeKey;
+  final List<EpisodeItem> episodes;
+
+  bool get isUpcoming {
+    if (airDate == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final air = DateTime(airDate!.year, airDate!.month, airDate!.day);
+    return air.isAfter(today);
+  }
+
+  String seasonTrailerSearchQuery(MediaTitle series) =>
+      '${series.title} Season $seasonNumber ${series.trailerLanguageHint} official trailer';
+}
+
 class MediaTitle {
   const MediaTitle({
     required this.id,
@@ -128,6 +161,7 @@ class MediaTitle {
     this.youtubeFullVideoId,
     this.audioTracks = const [],
     this.cast = const [],
+    this.seasons = const [],
     this.episodes = const [],
     this.chapters = const [],
   });
@@ -161,6 +195,7 @@ class MediaTitle {
   final String? youtubeFullVideoId;
   final List<AudioTrackSource> audioTracks;
   final List<CastMember> cast;
+  final List<SeasonInfo> seasons;
   final List<EpisodeItem> episodes;
   final List<VideoChapter> chapters;
 

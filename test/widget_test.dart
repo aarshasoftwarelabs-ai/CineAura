@@ -7,6 +7,7 @@ import 'package:movie_app/core/services/device_controls_service.dart';
 import 'package:movie_app/core/services/gcore_streaming_service.dart';
 import 'package:movie_app/core/services/preferences_service.dart';
 import 'package:movie_app/core/services/vault_crypto_service.dart';
+import 'package:movie_app/features/detail/detail_screen.dart';
 import 'package:movie_app/features/player/custom_video_player_screen.dart';
 import 'package:movie_app/models/media_title.dart';
 import 'package:movie_app/widgets/vip_drop_radar_banner.dart';
@@ -689,4 +690,139 @@ void main() {
       isTrue,
     );
   });
+
+  testWidgets(
+    'Web Series DetailScreen displays Seasons, Episodes, and New Season Trailers',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await PreferencesService.instance.init();
+
+      final futureAir = DateTime.now().add(const Duration(days: 15));
+      final series = MediaTitle(
+        id: 'ws_season_test',
+        title: 'CRUSHED',
+        tagline: '',
+        overview: 'School romance comedy series.',
+        category: MediaCategory.webSeries,
+        languageLabel: 'Hindi',
+        releaseYear: 2025,
+        rating: 8.4,
+        runtimeMinutes: 30,
+        posterUrl: '',
+        backdropUrl: '',
+        ambientColor: const Color(0xFF06B6D4),
+        genres: const ['Web Series', 'Drama'],
+        streamUrl: '',
+        hasFullMovieVideo: false,
+        isSeries: true,
+        seasons: [
+          const SeasonInfo(
+            seasonNumber: 1,
+            name: 'Season 1',
+            overview: 'First chapter of Crushed.',
+            episodeCount: 1,
+            episodes: [
+              EpisodeItem(
+                id: 's1_e1',
+                seasonNumber: 1,
+                episodeNumber: 1,
+                title: 'First Day',
+                overview: 'Opening episode.',
+                stillUrl: '',
+                runtimeMinutes: 28,
+                streamUrl: 'https://cdn.example.com/s1e1.m3u8',
+              ),
+            ],
+          ),
+          SeasonInfo(
+            seasonNumber: 2,
+            name: 'Season 2',
+            overview: 'New season brings new twists.',
+            airDate: futureAir,
+            episodeCount: 1,
+            episodes: const [
+              EpisodeItem(
+                id: 's2_e1',
+                seasonNumber: 2,
+                episodeNumber: 1,
+                title: 'New Beginnings',
+                overview: 'Season 2 premiere.',
+                stillUrl: '',
+                runtimeMinutes: 32,
+                streamUrl: '',
+              ),
+            ],
+          ),
+        ],
+        episodes: const [
+          EpisodeItem(
+            id: 's1_e1',
+            seasonNumber: 1,
+            episodeNumber: 1,
+            title: 'First Day',
+            overview: 'Opening episode.',
+            stillUrl: '',
+            runtimeMinutes: 28,
+            streamUrl: 'https://cdn.example.com/s1e1.m3u8',
+          ),
+          EpisodeItem(
+            id: 's2_e1',
+            seasonNumber: 2,
+            episodeNumber: 1,
+            title: 'New Beginnings',
+            overview: 'Season 2 premiere.',
+            stillUrl: '',
+            runtimeMinutes: 32,
+            streamUrl: '',
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DetailScreen(title: series, onPlay: (_, {episode, audioTrack}) {}),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+
+      await tester.scrollUntilVisible(
+        find.text('Season 1 Trailer'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Seasons & Trailers'), findsOneWidget);
+      expect(find.text('2 Seasons'), findsOneWidget);
+      expect(find.text('Season 1 Trailer'), findsOneWidget);
+      expect(find.text('Season 1 Episodes (1)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('1. First Day'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('1. First Day'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Season 2'),
+        -150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Season 2'));
+      await tester.pump(const Duration(milliseconds: 250));
+
+      await tester.scrollUntilVisible(
+        find.text('New Season 2 Trailer'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('New Season 2 Trailer'), findsOneWidget);
+      expect(find.text('Season 2 Episodes (1)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('1. New Beginnings'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('1. New Beginnings'), findsOneWidget);
+      expect(find.text('COMING SOON'), findsOneWidget);
+    },
+  );
 }
