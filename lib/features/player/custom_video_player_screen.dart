@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import '../../core/services/catalog_service.dart';
 import '../../core/services/device_controls_service.dart';
+import '../../core/services/local_media_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../models/media_title.dart';
 import 'youtube_trailer_player_screen.dart';
@@ -350,6 +351,12 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
             _lastSavedProgressSec = pos.inSeconds;
             final frac = pos.inSeconds / _duration.inSeconds;
             PreferencesService.instance.saveProgress(widget.title.id, frac);
+            if (widget.title.id.startsWith('local_')) {
+              LocalMediaService.instance.savePlaybackPosition(
+                widget.title.id,
+                pos,
+              );
+            }
           }
           setState(() {});
         }),
@@ -386,10 +393,12 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
       await player.open(
         Media(
           playbackUri.toString(),
-          httpHeaders: const {
-            'User-Agent':
-                'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
-          },
+          httpHeaders: playbackUri.scheme.startsWith('http')
+              ? const {
+                  'User-Agent':
+                      'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
+                }
+              : null,
         ),
         play: true,
       );
@@ -504,6 +513,14 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
 
   @override
   void dispose() {
+    if (widget.title.id.startsWith('local_') && _position > Duration.zero) {
+      unawaited(
+        LocalMediaService.instance.savePlaybackPosition(
+          widget.title.id,
+          _position,
+        ),
+      );
+    }
     _hideTimer?.cancel();
     _bannerTimer?.cancel();
     unawaited(_clearSubscriptions());

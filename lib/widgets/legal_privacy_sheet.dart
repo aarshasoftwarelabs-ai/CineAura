@@ -70,9 +70,9 @@ Future<void> showLegalPrivacySheet(BuildContext context) {
                 const SizedBox(height: 12),
                 _policySection(
                   icon: Icons.lock_outline_rounded,
-                  title: 'Privacy & Data Safety',
+                  title: 'Privacy, Data Safety & Local Player Access',
                   body:
-                      'Your watchlist, playback progress, and offline preferences are stored locally on your device (and synced only if you sign in). CineAura never sells personal user data to third-party brokers.',
+                      'Your profile, watchlist, and playback progress are stored locally on your device. When you grant video access on launch (Android READ_MEDIA_VIDEO / READ_EXTERNAL_STORAGE), CineAura indexes downloaded videos strictly on-device across folders like Download and Movies for local playback — private files are never uploaded to external servers and never shared or sold.',
                 ),
                 const SizedBox(height: 12),
                 _policySection(

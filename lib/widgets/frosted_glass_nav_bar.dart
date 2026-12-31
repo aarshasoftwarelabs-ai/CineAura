@@ -4,10 +4,11 @@ import 'package:flutter/services.dart';
 import '../core/services/preferences_service.dart';
 import '../core/theme/cineaura_theme.dart';
 
-/// Option 4 — Split Discovery Pill + Profile Island Orb bottom navigation bar.
-/// Displays icon-only discovery controls (Home, Explore, Search) in the left
-/// frosted capsule with a gliding Solo Morpich (#00697D) pill, paired beside a
-/// standalone circular Profile Orb rendering the user's 3D Pixar Avatar.
+/// Split Discovery Pill + Profile Island Orb bottom navigation bar.
+/// Displays clean icon-only tabs (Local Folder, Movies, Explore, Search) with
+/// crisp Material outlined icons when inactive and filled rounded icons inside
+/// the gliding Solo Morpich (#00697D) pill when selected, paired beside the
+/// standalone 3D Avatar Profile Orb.
 class FrostedGlassNavBar extends StatefulWidget {
   const FrostedGlassNavBar({
     super.key,
@@ -24,7 +25,16 @@ class FrostedGlassNavBar extends StatefulWidget {
 
 class _FrostedGlassNavBarState extends State<FrostedGlassNavBar> {
   static const _discoveryItems = [
-    (label: 'Home', active: Icons.home_rounded, inactive: Icons.home_outlined),
+    (
+      label: 'Local',
+      active: Icons.folder_rounded,
+      inactive: Icons.folder_outlined,
+    ),
+    (
+      label: 'Movies',
+      active: Icons.movie_rounded,
+      inactive: Icons.movie_outlined,
+    ),
     (
       label: 'Explore',
       active: Icons.explore_rounded,
@@ -33,7 +43,7 @@ class _FrostedGlassNavBarState extends State<FrostedGlassNavBar> {
     (
       label: 'Search',
       active: Icons.search_rounded,
-      inactive: Icons.search_rounded,
+      inactive: Icons.search_outlined,
     ),
   ];
 
@@ -159,7 +169,7 @@ class _FrostedGlassNavBarState extends State<FrostedGlassNavBar> {
                                               color: selected
                                                   ? Colors.white
                                                   : Colors.white.withValues(
-                                                      alpha: 0.56,
+                                                      alpha: 0.58,
                                                     ),
                                             ),
                                           ),

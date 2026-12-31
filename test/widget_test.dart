@@ -5,12 +5,16 @@ import 'package:movie_app/app.dart';
 import 'package:movie_app/core/services/catalog_service.dart';
 import 'package:movie_app/core/services/device_controls_service.dart';
 import 'package:movie_app/core/services/gcore_streaming_service.dart';
+import 'package:movie_app/core/services/local_media_service.dart';
 import 'package:movie_app/core/services/preferences_service.dart';
 import 'package:movie_app/core/services/vault_crypto_service.dart';
 import 'package:movie_app/features/detail/detail_screen.dart';
 import 'package:movie_app/features/explore/explore_screen.dart';
 import 'package:movie_app/features/home/home_screen.dart';
+import 'package:movie_app/features/local/local_player_screen.dart';
 import 'package:movie_app/features/player/custom_video_player_screen.dart';
+import 'package:movie_app/features/shell/main_shell.dart';
+import 'package:movie_app/features/vault/vault_screen.dart';
 import 'package:movie_app/models/cinema_partner.dart';
 import 'package:movie_app/models/media_title.dart';
 import 'package:movie_app/widgets/ambient_glow_background.dart';
@@ -159,11 +163,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 850));
       await tester.pump();
 
-      // Verify icon-only Frosted Glass Capsule Nav Bar tabs (no visible text labels)
-      expect(find.byTooltip('Home'), findsOneWidget);
+      // Verify Frosted Glass Nav Bar tabs and that Local Player opens by default
+      expect(find.byTooltip('Local'), findsOneWidget);
+      expect(find.byTooltip('Movies'), findsOneWidget);
       expect(find.byTooltip('Explore'), findsOneWidget);
       expect(find.byTooltip('Search'), findsOneWidget);
       expect(find.byTooltip('Profile'), findsOneWidget);
+      expect(find.byTooltip('Home'), findsNothing);
+      expect(find.text('Local Player'), findsOneWidget);
+
+      // Tap Movies custom icon tab to open HomeScreen catalog
+      await tester.tap(find.byTooltip('Movies'));
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('RANN OF SHADOWS'), findsWidgets);
 
       // Verify tab navigation across Explore and Profile by nav icons
@@ -176,6 +187,12 @@ void main() {
       expect(find.text('My Profile'), findsOneWidget);
       expect(find.text('Karan Shah'), findsOneWidget);
       expect(find.text('karan@cineaura.app'), findsOneWidget);
+      expect(find.text('Play Downloaded Movies'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Privacy Policy, Copyright & TMDB Attribution'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(
         find.text('Privacy Policy, Copyright & TMDB Attribution'),
         findsOneWidget,
@@ -1392,6 +1409,90 @@ high/index.m3u8
       expect(find.text('Watch Now'), findsOneWidget);
       expect(find.textContaining('Mute'), findsNothing);
       expect(find.byType(ClipRect), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'Local Downloaded Movie Player opens by default in MainShell, switches Download & Movies folders, and triggers playback',
+    (WidgetTester tester) async {
+      LocalMediaService.instance.seedForTest(
+        videos: const [
+          LocalVideoItem(
+            id: 'local_1',
+            fileName: 'Udta.Teer.2026.1080p.mkv',
+            folder: 'Download',
+            playUri: 'file:///storage/emulated/0/Download/Udta.Teer.2026.1080p.mkv',
+            sizeBytes: 3145728000,
+            durationMs: 8320000,
+            width: 1920,
+            height: 1080,
+          ),
+          LocalVideoItem(
+            id: 'local_2',
+            fileName: 'Kasoombo.2024.4K.mp4',
+            folder: 'Movies',
+            playUri: 'file:///storage/emulated/0/Movies/Kasoombo.2024.4K.mp4',
+            sizeBytes: 2147483648,
+            durationMs: 7400000,
+            width: 3840,
+            height: 2160,
+          ),
+        ],
+        resumeMs: const {'local_1': 2400000},
+        lastPlayedId: 'local_1',
+      );
+
+      // Verify Profile no longer embeds Play Downloaded Movies
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VaultScreen(
+              catalog: const [],
+              onOpenDetail: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Play Downloaded Movies'), findsNothing);
+
+      // Verify MainShell starts directly on LocalPlayerScreen as default tab
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: MainShell(initialCatalog: []),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byTooltip('Local'), findsOneWidget);
+      expect(find.byTooltip('Movies'), findsOneWidget);
+      expect(find.text('Local Player'), findsOneWidget);
+      expect(find.text('RESUME LOCAL PLAYBACK'), findsOneWidget);
+      expect(find.text('Udta.Teer.2026.1080p.mkv'), findsWidgets);
+      expect(find.text('MKV • 1080p'), findsOneWidget);
+
+      // Switch to Movies folder & tap Kasoombo file via LocalPlayerScreen
+      LocalVideoItem? played;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LocalPlayerScreen(
+            showBackButton: false,
+            onPlayLocal: (item) async {
+              played = item;
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Movies'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kasoombo.2024.4K.mp4'), findsOneWidget);
+      expect(find.text('MP4 • 4K'), findsOneWidget);
+
+      await tester.tap(find.text('Kasoombo.2024.4K.mp4'));
+      await tester.pump();
+      expect(played?.id, equals('local_2'));
     },
   );
 }

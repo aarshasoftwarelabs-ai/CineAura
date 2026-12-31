@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../core/services/catalog_service.dart';
+import '../../core/services/local_media_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
 import '../../widgets/frosted_glass_nav_bar.dart';
@@ -8,13 +9,14 @@ import '../../widgets/poster_image.dart';
 import '../detail/detail_screen.dart';
 import '../explore/explore_screen.dart';
 import '../home/home_screen.dart';
+import '../local/local_player_screen.dart';
 import '../player/custom_video_player_screen.dart';
 import '../player/youtube_trailer_player_screen.dart';
 import '../search/search_screen.dart';
 import '../vault/vault_screen.dart';
 
-/// Main application shell hosting the 4 top-level tabs, the persistent
-/// glassmorphic Mini-Player Dock, and the Frosted Glass Capsule Bottom Nav Bar.
+/// Main application shell hosting the 5 top-level tabs (Local default, Movies,
+/// Explore, Search, Profile), persistent Mini-Player Dock, and Frosted Nav Bar.
 class MainShell extends StatefulWidget {
   const MainShell({
     super.key,
@@ -114,6 +116,15 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
+  Future<void> _playLocalItem(LocalVideoItem item) async {
+    final resumeAt = LocalMediaService.instance.resumePositionFor(item.id);
+    await _launchPlayer(
+      item.toMediaTitle(),
+      initialPosition: resumeAt,
+      offlineUri: Uri.parse(item.playUri),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -124,15 +135,19 @@ class _MainShellState extends State<MainShell> {
           IndexedStack(
             index: _tabIndex,
             children: [
+              LocalPlayerScreen(
+                showBackButton: false,
+                onPlayLocal: _playLocalItem,
+              ),
               HomeScreen(
                 catalog: _catalog,
                 isLoading: _loading,
-                isActiveTab: _tabIndex == 0,
+                isActiveTab: _tabIndex == 1,
                 onOpenDetail: _openDetail,
                 onPlayTitle: (t, {episode}) =>
                     _launchPlayer(t, episode: episode),
-                onOpenNotifications: () => setState(() => _tabIndex = 1),
-                onOpenProfile: () => setState(() => _tabIndex = 3),
+                onOpenNotifications: () => setState(() => _tabIndex = 2),
+                onOpenProfile: () => setState(() => _tabIndex = 4),
                 onRefresh: () => _loadCatalog(forceRefresh: true),
               ),
               ExploreScreen(
@@ -164,6 +179,9 @@ class _MainShellState extends State<MainShell> {
                   _miniPlayer!.title,
                   episode: _miniPlayer!.episode,
                   initialPosition: _miniPlayer!.position,
+                  offlineUri: _miniPlayer!.title.id.startsWith('local_')
+                      ? Uri.parse(_miniPlayer!.title.streamUrl)
+                      : null,
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(20),
