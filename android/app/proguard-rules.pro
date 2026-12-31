@@ -28,6 +28,10 @@
 -dontwarn com.google.android.play.core.splitinstall.**
 -dontwarn com.google.android.play.core.tasks.**
 
+# Keep Cimora MainActivity channels and Google Mobile Ads plugin bridges
+-keep class com.aarsha.cineaura.** { *; }
+-keep class io.flutter.plugins.googlemobileads.** { *; }
+
 # Ignore optional annotation/platform warnings during R8 minification
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**
