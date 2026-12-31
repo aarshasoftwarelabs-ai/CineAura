@@ -1167,4 +1167,37 @@ high/index.m3u8
       );
     },
   );
+
+  test(
+    'parseWatchProvidersResponse extracts India OTT providers and official link',
+    () {
+      final parsed = CatalogService.parseWatchProvidersResponse({
+        'results': {
+          'IN': {
+            'link': 'https://www.themoviedb.org/movie/123/watch?locale=IN',
+            'flatrate': [
+              {'provider_name': 'Netflix', 'logo_path': '/nf.jpg'},
+              {'provider_name': 'SonyLIV', 'logo_path': '/sony.jpg'},
+            ],
+            'rent': [
+              {'provider_name': 'Netflix', 'logo_path': '/nf.jpg'},
+              {'provider_name': 'Apple TV', 'logo_path': '/apple.jpg'},
+            ],
+          },
+        },
+      });
+      expect(parsed.regionCode, equals('IN'));
+      expect(
+        parsed.watchLink,
+        equals('https://www.themoviedb.org/movie/123/watch?locale=IN'),
+      );
+      expect(parsed.providers.map((p) => p.name).toList(), [
+        'Netflix',
+        'SonyLIV',
+        'Apple TV',
+      ]);
+      expect(parsed.providers.first.accessType, equals('Stream'));
+      expect(parsed.providers.last.accessType, equals('Rent'));
+    },
+  );
 }

@@ -364,6 +364,93 @@ class CatalogService {
   final Map<String, List<CastMember>> _castCache = {};
   final Map<String, List<SeasonInfo>> _seasonsCache = {};
   final Map<String, SeasonInfo> _seasonDetailCache = {};
+  final Map<String, WatchProvidersResult> _watchProvidersCache = {};
+
+  /// Parses TMDB `watch/providers` payload prioritizing India (`IN`),
+  /// with fallback to `US`, returning deduplicated official OTT platforms.
+  static WatchProvidersResult parseWatchProvidersResponse(
+    Map<String, dynamic> data,
+  ) {
+    final results = data['results'];
+    if (results is! Map<String, dynamic>) {
+      return const WatchProvidersResult();
+    }
+    String region = 'IN';
+    var regionMap = results['IN'] as Map<String, dynamic>?;
+    if (regionMap == null ||
+        ((regionMap['flatrate'] as List?)?.isEmpty != false &&
+            (regionMap['free'] as List?)?.isEmpty != false &&
+            (regionMap['ads'] as List?)?.isEmpty != false &&
+            (regionMap['rent'] as List?)?.isEmpty != false &&
+            (regionMap['buy'] as List?)?.isEmpty != false)) {
+      if (results['US'] is Map<String, dynamic>) {
+        region = 'US';
+        regionMap = results['US'] as Map<String, dynamic>;
+      }
+    }
+    if (regionMap == null) return const WatchProvidersResult();
+
+    final link = (regionMap['link'] as String? ?? '').trim();
+    final seenNames = <String>{};
+    final items = <WatchProviderItem>[];
+
+    void addBucket(String key, String label) {
+      final list = regionMap?[key];
+      if (list is! List) return;
+      for (final raw in list) {
+        if (raw is! Map<String, dynamic>) continue;
+        final name = (raw['provider_name'] as String? ?? '').trim();
+        if (name.isEmpty || !seenNames.add(name.toLowerCase())) continue;
+        final logoPath = (raw['logo_path'] as String? ?? '').trim();
+        items.add(
+          WatchProviderItem(
+            name: name,
+            logoUrl: logoPath.isNotEmpty
+                ? '${AppConfig.tmdbProfileBase}$logoPath'
+                : '',
+            accessType: label,
+          ),
+        );
+      }
+    }
+
+    addBucket('flatrate', 'Stream');
+    addBucket('free', 'Free');
+    addBucket('ads', 'Free Ads');
+    addBucket('rent', 'Rent');
+    addBucket('buy', 'Buy');
+
+    return WatchProvidersResult(
+      watchLink: link,
+      regionCode: region,
+      providers: items.take(8).toList(),
+    );
+  }
+
+  WatchProvidersResult cachedWatchProvidersFor(MediaTitle title) =>
+      _watchProvidersCache[title.id] ?? const WatchProvidersResult();
+
+  Future<WatchProvidersResult> fetchWatchProviders(MediaTitle title) async {
+    final cached = _watchProvidersCache[title.id];
+    if (cached != null) return cached;
+    if (!AppConfig.hasTmdb) return const WatchProvidersResult();
+    try {
+      final resolved = await _resolveTmdbKindAndId(title);
+      if (resolved.numericId == null) return const WatchProvidersResult();
+      final client = await _getTmdbClient();
+      final resp = await client.get<Map<String, dynamic>>(
+        '${AppConfig.tmdbBaseUrl}/${resolved.kind}/${resolved.numericId}/watch/providers',
+        queryParameters: {
+          if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
+        },
+      );
+      final parsed = parseWatchProvidersResponse(resp.data ?? const {});
+      _watchProvidersCache[title.id] = parsed;
+      return parsed;
+    } catch (_) {
+      return const WatchProvidersResult();
+    }
+  }
 
   Future<({String kind, String? numericId})> _resolveTmdbKindAndId(
     MediaTitle title,
@@ -481,10 +568,14 @@ class CatalogService {
         '${AppConfig.tmdbBaseUrl}/$kind/$numericId',
         queryParameters: {
           if (AppConfig.tmdbApiKey.isNotEmpty) 'api_key': AppConfig.tmdbApiKey,
-          'append_to_response': 'credits,videos',
+          'append_to_response': 'credits,videos,watch/providers',
         },
       );
       final data = resp.data ?? const {};
+      final wpRaw = data['watch/providers'];
+      if (wpRaw is Map<String, dynamic>) {
+        _watchProvidersCache[title.id] = parseWatchProvidersResponse(wpRaw);
+      }
 
       // Parse Actors / Cast
       final rawCast =

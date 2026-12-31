@@ -130,6 +130,32 @@ class SeasonInfo {
       '${series.title} Season $seasonNumber ${series.trailerLanguageHint} official trailer';
 }
 
+class WatchProviderItem {
+  const WatchProviderItem({
+    required this.name,
+    required this.logoUrl,
+    required this.accessType,
+  });
+
+  final String name;
+  final String logoUrl;
+  final String accessType;
+}
+
+class WatchProvidersResult {
+  const WatchProvidersResult({
+    this.watchLink = '',
+    this.regionCode = 'IN',
+    this.providers = const [],
+  });
+
+  final String watchLink;
+  final String regionCode;
+  final List<WatchProviderItem> providers;
+
+  bool get hasAny => providers.isNotEmpty || watchLink.isNotEmpty;
+}
+
 class MediaTitle {
   const MediaTitle({
     required this.id,

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/services/catalog_service.dart';
 import '../../core/services/download_vault_service.dart';
 import '../../core/services/preferences_service.dart';
@@ -43,6 +44,7 @@ class _DetailScreenState extends State<DetailScreen> {
   List<SeasonInfo> _seasonsList = const [];
   final Map<int, SeasonInfo> _loadedSeasonDetails = {};
   bool _loadingCast = true;
+  WatchProvidersResult _watchProviders = const WatchProvidersResult();
   Offset _tilt = Offset.zero;
   Timer? _countdownTimer;
 
@@ -74,9 +76,14 @@ class _DetailScreenState extends State<DetailScreen> {
     final res = await CatalogService.instance.fetchTmdbDetailsAndCast(
       widget.title,
     );
+    var wp = CatalogService.instance.cachedWatchProvidersFor(widget.title);
+    if (!wp.hasAny) {
+      wp = await CatalogService.instance.fetchWatchProviders(widget.title);
+    }
     if (!mounted) return;
     setState(() {
       _cast = res.cast;
+      _watchProviders = wp;
       _loadingCast = false;
     });
 
@@ -867,6 +874,10 @@ class _DetailScreenState extends State<DetailScreen> {
                         ],
                       ],
                     ),
+                    if (_watchProviders.hasAny) ...[
+                      const SizedBox(height: 16),
+                      _buildWatchProvidersSection(),
+                    ],
                     const SizedBox(height: 18),
                     Text(
                       widget.title.overview,
@@ -1526,6 +1537,176 @@ class _DetailScreenState extends State<DetailScreen> {
           ),
         );
       },
+    );
+  }
+
+  Future<void> _openOfficialWatchLink() async {
+    final raw = _watchProviders.watchLink.trim();
+    if (raw.isEmpty) return;
+    final uri = Uri.tryParse(raw);
+    if (uri == null) return;
+    HapticFeedback.selectionClick();
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Widget _buildWatchProvidersSection() {
+    final providers = _watchProviders.providers;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: CineAuraTheme.smokedCharcoal,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: CineAuraTheme.primaryViolet.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.verified_rounded,
+                size: 16,
+                color: CineAuraTheme.goldHighlight,
+              ),
+              const SizedBox(width: 7),
+              const Expanded(
+                child: Text(
+                  'Where to Watch Officially',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  _watchProviders.regionCode == 'IN' ? 'India • OTT' : 'Global',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFD1D5DB),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (providers.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 50,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: providers.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (context, idx) {
+                  final p = providers[idx];
+                  return GestureDetector(
+                    onTap: _openOfficialWatchLink,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.14),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (p.logoUrl.isNotEmpty) ...[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(7),
+                              child: PosterImage(
+                                url: p.logoUrl,
+                                width: 30,
+                                height: 30,
+                                memCacheWidth: 92,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                p.name,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              Text(
+                                p.accessType,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: CineAuraTheme.goldHighlight,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+          if (_watchProviders.watchLink.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: GestureDetector(
+                onTap: _openOfficialWatchLink,
+                child: Container(
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: CineAuraTheme.primaryViolet.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: CineAuraTheme.primaryViolet.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.open_in_new_rounded,
+                        size: 15,
+                        color: Colors.white,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        'Open Official Streaming Partner',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

@@ -4,6 +4,7 @@ import '../../core/services/download_vault_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
+import '../../widgets/legal_privacy_sheet.dart';
 import '../../widgets/poster_image.dart';
 
 /// My Vault: Encrypted In-App Offline Downloads, Storage Meter, Watchlist,
@@ -97,36 +98,60 @@ class _VaultScreenState extends State<VaultScreen> {
                   ),
                 ),
                 const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: CineAuraTheme.primaryViolet.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(99),
-                    border: Border.all(
-                      color: CineAuraTheme.primaryViolet.withValues(alpha: 0.45),
+                GestureDetector(
+                  onTap: () => showLegalPrivacySheet(context),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
                     ),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.verified_user_rounded,
-                        size: 13,
-                        color: Color(0xFFD8B4FE),
-                      ),
-                      SizedBox(width: 5),
-                      Text(
-                        'Encrypted In-App Only',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFFE9D5FF),
+                    decoration: BoxDecoration(
+                      color: CineAuraTheme.primaryViolet.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(
+                        color: CineAuraTheme.primaryViolet.withValues(
+                          alpha: 0.45,
                         ),
                       ),
-                    ],
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.verified_user_rounded,
+                          size: 13,
+                          color: Color(0xFFD8B4FE),
+                        ),
+                        SizedBox(width: 5),
+                        Text(
+                          'Encrypted In-App Only',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFFE9D5FF),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                GestureDetector(
+                  onTap: () => showLegalPrivacySheet(context),
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.08),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.16),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.policy_outlined,
+                      size: 15,
+                      color: CineAuraTheme.goldHighlight,
+                    ),
                   ),
                 ),
               ],
@@ -486,6 +511,58 @@ class _VaultScreenState extends State<VaultScreen> {
                 ),
               ),
             ],
+
+            const SizedBox(height: 22),
+            GestureDetector(
+              onTap: () => showLegalPrivacySheet(context),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: CineAuraTheme.smokedCharcoal,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.08),
+                  ),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.policy_outlined,
+                      color: CineAuraTheme.goldHighlight,
+                      size: 20,
+                    ),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Privacy Policy, Copyright & TMDB Attribution',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF9CA3AF),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: Colors.white54,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
         );
       },
