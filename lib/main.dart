@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app.dart';
 import 'core/config/app_config.dart';
 import 'core/services/local_media_service.dart';
+import 'core/services/notification_service.dart';
 import 'core/services/preferences_service.dart';
 
 Future<void> main() async {
@@ -14,6 +15,7 @@ Future<void> main() async {
   await Future.wait([
     PreferencesService.instance.init(),
     LocalMediaService.instance.init(),
+    NotificationService.instance.init(),
   ]);
 
   if (AppConfig.hasSupabase) {

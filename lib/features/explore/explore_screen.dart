@@ -589,7 +589,7 @@ class _ExploreScreenState extends State<ExploreScreen>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text(
-                                'CINEAURA PREMIERE RADAR',
+                                'CIMORA PREMIERE RADAR',
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w800,

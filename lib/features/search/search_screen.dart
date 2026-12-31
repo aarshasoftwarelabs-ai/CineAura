@@ -83,7 +83,7 @@ class _SearchScreenState extends State<SearchScreen> {
     }
     switch (_world) {
       case _SearchWorld.all:
-        return 'Trending on CineAura';
+        return 'Trending on Cimora';
       case _SearchWorld.gujarati:
         return 'Trending in Gujarati';
       case _SearchWorld.south:

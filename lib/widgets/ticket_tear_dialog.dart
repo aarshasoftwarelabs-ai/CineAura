@@ -118,7 +118,7 @@ class _TicketTearDialogState extends State<_TicketTearDialog>
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text(
-                          'CINEAURA PREMIERE',
+                          'CIMORA PREMIERE',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,

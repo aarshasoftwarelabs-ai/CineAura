@@ -67,7 +67,7 @@ class CinemaPartner {
       name: '@YourMoviePage',
       platform: 'Instagram',
       followersLabel: 'Free Spotlight',
-      tagline: 'Feature your Dhollywood news or review page in CineAura!',
+      tagline: 'Feature your Dhollywood news or review page in Cimora!',
       profileUrl: '',
       initials: 'IG',
       accentColor: Color(0xFFF59E0B),

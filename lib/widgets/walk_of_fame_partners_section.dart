@@ -95,7 +95,7 @@ class _WalkOfFamePartnersSectionState extends State<WalkOfFamePartnersSection>
             ),
             const SizedBox(height: 10),
             const Text(
-              'Own an Instagram cinema page or YouTube channel? Partner with CineAura for 0-cost cross-promotion or 30%–40% net Ad revenue share on licensed indie films.',
+              'Own an Instagram cinema page or YouTube channel? Partner with Cimora for 0-cost cross-promotion or 30%–40% net Ad revenue share on licensed indie films.',
               style: TextStyle(
                 fontSize: 13,
                 height: 1.45,

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/services/catalog_service.dart';
+import '../../core/services/local_media_service.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/services/poster_color_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
@@ -9,8 +11,10 @@ import '../../models/cinema_partner.dart';
 import '../../models/media_title.dart';
 import '../../widgets/ambient_glow_background.dart';
 import '../../widgets/card_deal_poster_rail.dart';
+import '../../widgets/cimora_wordmark.dart';
 import '../../widgets/cinema_peek_overlay.dart';
 import '../../widgets/poster_image.dart';
+import '../../widgets/quick_pull_refresh.dart';
 import '../../widgets/shimmer_skeleton.dart';
 import '../../widgets/star_film_reel_section.dart';
 import '../../widgets/walk_of_fame_partners_section.dart';
@@ -204,14 +208,13 @@ class _HomeScreenState extends State<HomeScreen> {
             ambientColor: _lerpedAmbientColor(heroList, _heroPageN.value),
           ),
         ),
-        RefreshIndicator(
-          color: CineAuraTheme.goldHighlight,
-          backgroundColor: CineAuraTheme.smokedCharcoal,
+        QuickPullRefresh(
+          topOffset: MediaQuery.paddingOf(context).top + 56,
           onRefresh: widget.onRefresh ?? () async {},
           child: CustomScrollView(
             controller: _scrollCtrl,
             physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
+              parent: ClampingScrollPhysics(),
             ),
             slivers: [
               SliverToBoxAdapter(
@@ -329,28 +332,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        width: 28,
-                        height: 28,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: CineAuraTheme.brandMorpich,
-                        ),
-                        child: const Icon(
-                          Icons.camera_rounded,
-                          color: Colors.white,
-                          size: 16,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'CineAura',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
+                      const CimoraWordmark(fontSize: 23),
                       const Spacer(),
                       AnimatedBuilder(
                         animation: PreferencesService.instance,
@@ -404,20 +386,53 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       GestureDetector(
                         onTap: onOpenBell,
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.08),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.14),
-                            ),
-                          ),
-                          child: const Icon(
-                            Icons.notifications_none_rounded,
-                            size: 20,
-                            color: Colors.white,
-                          ),
+                        child: AnimatedBuilder(
+                          animation: Listenable.merge([
+                            NotificationService.instance,
+                            PreferencesService.instance,
+                            LocalMediaService.instance,
+                          ]),
+                          builder: (context, _) {
+                            final unread = NotificationService.instance
+                                .unreadCount(
+                                  catalog: widget.catalog,
+                                  prefs: PreferencesService.instance,
+                                  localMedia: LocalMediaService.instance,
+                                );
+                            return Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.08),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white.withValues(alpha: 0.14),
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.notifications_none_rounded,
+                                    size: 20,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                if (unread > 0)
+                                  Positioned(
+                                    right: 3,
+                                    top: 3,
+                                    child: Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: const BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: Color(0xFF00B4D8),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
                         ),
                       ),
                     ],

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../widgets/ambient_glow_background.dart';
+import '../../widgets/cimora_wordmark.dart';
 
 /// Design 1 — Spotlight Studio passwordless login screen.
 /// Collects First Name, Last Name, Birthdate, Email ID, and Gender (Male/Female)
@@ -190,32 +191,10 @@ class _SpotlightLoginScreenState extends State<SpotlightLoginScreen>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       // Brand Studio Header
-                      Row(
+                      const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Container(
-                            width: 30,
-                            height: 30,
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: CineAuraTheme.brandMorpich,
-                            ),
-                            child: const Icon(
-                              Icons.camera_rounded,
-                              color: Colors.white,
-                              size: 17,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          const Text(
-                            'CINEAURA STUDIO',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 2.8,
-                              color: Colors.white,
-                            ),
-                          ),
+                          CimoraWordmark(fontSize: 24, suffixBadge: 'STUDIO'),
                         ],
                       ),
                       const SizedBox(height: 18),
@@ -611,7 +590,7 @@ class _SpotlightLoginScreenState extends State<SpotlightLoginScreen>
                                     ),
                                   )
                                 : const Text(
-                                    'Enter CineAura →',
+                                    'Enter Cimora →',
                                     style: TextStyle(
                                       fontSize: 15.5,
                                       fontWeight: FontWeight.w900,

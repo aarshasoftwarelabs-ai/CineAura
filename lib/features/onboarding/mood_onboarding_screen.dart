@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../widgets/ambient_glow_background.dart';
+import '../../widgets/cimora_wordmark.dart';
 
 /// Interactive Mood & Category Onboarding allowing guest discovery with zero login wall.
 class MoodOnboardingScreen extends StatefulWidget {
@@ -49,32 +50,10 @@ class _MoodOnboardingScreenState extends State<MoodOnboardingScreen> {
               child: Column(
                 children: [
                   const SizedBox(height: 12),
-                  Row(
+                  const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: CineAuraTheme.brandMorpich,
-                        ),
-                        child: const Icon(
-                          Icons.camera_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      const Text(
-                        'CINEAURA',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 3.2,
-                          color: Colors.white,
-                        ),
-                      ),
+                      CimoraWordmark(fontSize: 28),
                     ],
                   ),
                   const Spacer(),

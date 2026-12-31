@@ -22,6 +22,10 @@ class PreferencesService extends ChangeNotifier {
   static const _kEmailKey = 'cineaura_profile_email';
   static const _kGenderKey = 'cineaura_profile_gender';
   static const _kAvatarIndexKey = 'cineaura_profile_avatar_index';
+  static const _kDefaultStartupTabKey = 'cineaura_default_startup_tab';
+  static const _kAutoResumeKey = 'cineaura_auto_resume_playback';
+  static const _kSwipeGesturesKey = 'cineaura_swipe_gestures';
+  static const _kDefaultScreenFitKey = 'cineaura_default_screen_fit';
 
   SharedPreferences? _prefs;
 
@@ -40,6 +44,10 @@ class PreferencesService extends ChangeNotifier {
   String _email = '';
   String _gender = 'Male';
   int _avatarIndex = 0;
+  int _defaultStartupTab = 0;
+  bool _autoResumePlayback = true;
+  bool _swipeGesturesEnabled = true;
+  String _defaultScreenFit = 'fit';
 
   bool get hasCompletedOnboarding => _hasCompletedOnboarding;
   bool get hasCompletedLogin => _hasCompletedLogin;
@@ -57,6 +65,10 @@ class PreferencesService extends ChangeNotifier {
   String get email => _email;
   String get gender => _gender;
   int get avatarIndex => _avatarIndex;
+  int get defaultStartupTab => _defaultStartupTab;
+  bool get autoResumePlayback => _autoResumePlayback;
+  bool get swipeGesturesEnabled => _swipeGesturesEnabled;
+  String get defaultScreenFit => _defaultScreenFit;
 
   /// Resolves the 3D Pixar-style cartoon avatar asset path for [gender] and [avatarIndex].
   static String resolveAvatarAsset({
@@ -99,6 +111,10 @@ class PreferencesService extends ChangeNotifier {
     _email = _prefs?.getString(_kEmailKey) ?? '';
     _gender = _prefs?.getString(_kGenderKey) ?? 'Male';
     _avatarIndex = _prefs?.getInt(_kAvatarIndexKey) ?? 0;
+    _defaultStartupTab = (_prefs?.getInt(_kDefaultStartupTabKey) ?? 0).clamp(0, 1);
+    _autoResumePlayback = _prefs?.getBool(_kAutoResumeKey) ?? true;
+    _swipeGesturesEnabled = _prefs?.getBool(_kSwipeGesturesKey) ?? true;
+    _defaultScreenFit = _prefs?.getString(_kDefaultScreenFitKey) ?? 'fit';
     final vibes = _prefs?.getStringList(_kVibesKey);
     if (vibes != null && vibes.isNotEmpty) {
       _selectedVibes = vibes.toSet();
@@ -192,6 +208,36 @@ class PreferencesService extends ChangeNotifier {
   Future<void> setAutoDeleteWatched(bool enabled) async {
     _autoDeleteWatched = enabled;
     await _prefs?.setBool(_kAutoDeleteKey, enabled);
+    notifyListeners();
+  }
+
+  Future<void> updateVibes(Set<String> vibes) async {
+    _selectedVibes = vibes.isEmpty ? {'Gujarati', 'Bollywood'} : Set.from(vibes);
+    await _prefs?.setStringList(_kVibesKey, _selectedVibes.toList());
+    notifyListeners();
+  }
+
+  Future<void> setDefaultStartupTab(int tabIndex) async {
+    _defaultStartupTab = tabIndex.clamp(0, 1);
+    await _prefs?.setInt(_kDefaultStartupTabKey, _defaultStartupTab);
+    notifyListeners();
+  }
+
+  Future<void> setAutoResumePlayback(bool enabled) async {
+    _autoResumePlayback = enabled;
+    await _prefs?.setBool(_kAutoResumeKey, enabled);
+    notifyListeners();
+  }
+
+  Future<void> setSwipeGesturesEnabled(bool enabled) async {
+    _swipeGesturesEnabled = enabled;
+    await _prefs?.setBool(_kSwipeGesturesKey, enabled);
+    notifyListeners();
+  }
+
+  Future<void> setDefaultScreenFit(String mode) async {
+    _defaultScreenFit = mode;
+    await _prefs?.setString(_kDefaultScreenFitKey, mode);
     notifyListeners();
   }
 

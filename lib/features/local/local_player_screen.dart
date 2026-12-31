@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/services/local_media_service.dart';
 import '../../core/theme/cineaura_theme.dart';
+import '../../widgets/quick_pull_refresh.dart';
 
 /// MX Player–style clean Local Folders & Video Browser.
 /// Root view displays clean vertical device folders (Download, Movies, Telegram).
@@ -112,13 +113,25 @@ class _LocalPlayerScreenState extends State<LocalPlayerScreen>
             final showVideoList =
                 activeFolder != null || trimmedQuery.isNotEmpty;
 
-            return ListView(
-              padding: EdgeInsets.fromLTRB(
-                18,
-                MediaQuery.paddingOf(context).top + 14,
-                18,
-                widget.showBackButton ? 40 : 120,
-              ),
+            return QuickPullRefresh(
+              topOffset: MediaQuery.paddingOf(context).top + 52,
+              onRefresh: () async {
+                if (service.hasPermission) {
+                  await service.rescanDeviceVideos();
+                } else {
+                  await service.requestPermissionAndScan();
+                }
+              },
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: ClampingScrollPhysics(),
+                ),
+                padding: EdgeInsets.fromLTRB(
+                  18,
+                  MediaQuery.paddingOf(context).top + 14,
+                  18,
+                  widget.showBackButton ? 40 : 120,
+                ),
               children: [
                 // Clean MX-Style Top Header
                 Row(
@@ -265,6 +278,7 @@ class _LocalPlayerScreenState extends State<LocalPlayerScreen>
                   ),
                 ],
               ],
+            ),
             );
           },
         ),

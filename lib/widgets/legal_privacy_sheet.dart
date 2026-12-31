@@ -65,14 +65,14 @@ Future<void> showLegalPrivacySheet(BuildContext context) {
                   icon: Icons.movie_filter_rounded,
                   title: 'Content & Copyright Policy',
                   body:
-                      'CineAura showcases movie metadata, release calendars, official trailers, official embeddable studio videos via YouTube IFrame API, public-domain classics, and directly licensed independent works. Commercial OTT titles link out to official streaming partners via TMDB Watch Providers.\n\nFor copyright or licensing inquiries / DMCA notices, contact: support@cineaura.app',
+                      'Cimora showcases movie metadata, release calendars, official trailers, official embeddable studio videos via YouTube IFrame API, public-domain classics, and directly licensed independent works. Commercial OTT titles link out to official streaming partners via TMDB Watch Providers.\n\nFor copyright or licensing inquiries / DMCA notices, contact: support@cineaura.app',
                 ),
                 const SizedBox(height: 12),
                 _policySection(
                   icon: Icons.lock_outline_rounded,
                   title: 'Privacy, Data Safety & Local Player Access',
                   body:
-                      'Your profile, watchlist, and playback progress are stored locally on your device. When you grant video access on launch (Android READ_MEDIA_VIDEO / READ_EXTERNAL_STORAGE), CineAura indexes downloaded videos strictly on-device across folders like Download and Movies for local playback — private files are never uploaded to external servers and never shared or sold.',
+                      'Your profile, watchlist, and playback progress are stored locally on your device. When you grant video access on launch (Android READ_MEDIA_VIDEO / READ_EXTERNAL_STORAGE), Cimora indexes downloaded videos strictly on-device across folders like Download and Movies for local playback — private files are never uploaded to external servers and never shared or sold.',
                 ),
                 const SizedBox(height: 12),
                 _policySection(

@@ -181,6 +181,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
   @override
   void initState() {
     super.initState();
+    _fitMode = _fitModeFromPref(PreferencesService.instance.defaultScreenFit);
     _currentAudio =
         widget.initialAudioTrack ?? widget.title.effectiveAudioTracks.first;
     SystemChrome.setPreferredOrientations([
@@ -564,6 +565,13 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
     });
   }
 
+  VideoFitMode _fitModeFromPref(String raw) {
+    for (final m in VideoFitMode.values) {
+      if (m.name == raw) return m;
+    }
+    return VideoFitMode.fit;
+  }
+
   void _selectFitMode(VideoFitMode mode) {
     HapticFeedback.selectionClick();
     setState(() {
@@ -793,7 +801,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
             ),
 
           // Gesture Layer: Left Brightness / Right Volume / Horizontal Swipe Seek / Pinch Zoom / Double-Tap
-          if (!_isLocked && _error == null)
+          if (!_isLocked && _error == null && PreferencesService.instance.swipeGesturesEnabled)
             LayoutBuilder(
               builder: (context, constraints) {
                 final halfWidth = constraints.maxWidth / 2;

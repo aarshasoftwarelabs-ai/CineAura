@@ -2,6 +2,8 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../core/services/catalog_service.dart';
 import '../../core/services/local_media_service.dart';
+import '../../core/services/notification_service.dart';
+import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
 import '../../widgets/frosted_glass_nav_bar.dart';
@@ -10,6 +12,7 @@ import '../detail/detail_screen.dart';
 import '../explore/explore_screen.dart';
 import '../home/home_screen.dart';
 import '../local/local_player_screen.dart';
+import '../notifications/notifications_screen.dart';
 import '../player/custom_video_player_screen.dart';
 import '../player/youtube_trailer_player_screen.dart';
 import '../search/search_screen.dart';
@@ -40,12 +43,27 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    _tabIndex = PreferencesService.instance.defaultStartupTab.clamp(0, 1);
+    LocalMediaService.instance.addListener(_onLocalMediaUpdated);
     if (widget.initialCatalog != null) {
       _catalog = widget.initialCatalog!;
       _loading = false;
+      NotificationService.instance.syncCatalogUpdates(_catalog);
     } else {
       _loadCatalog();
     }
+  }
+
+  @override
+  void dispose() {
+    LocalMediaService.instance.removeListener(_onLocalMediaUpdated);
+    super.dispose();
+  }
+
+  void _onLocalMediaUpdated() {
+    NotificationService.instance.syncLocalVideoUpdates(
+      LocalMediaService.instance.videos,
+    );
   }
 
   Future<void> _loadCatalog({bool forceRefresh = false}) async {
@@ -57,6 +75,20 @@ class _MainShellState extends State<MainShell> {
       _catalog = items;
       _loading = false;
     });
+    NotificationService.instance.syncCatalogUpdates(items);
+  }
+
+  void _openNotifications() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => NotificationsScreen(
+          catalog: _catalog,
+          onOpenDetail: _openDetail,
+          onPlayTitle: (t) => _launchPlayer(t),
+          onPlayLocal: _playLocalItem,
+        ),
+      ),
+    );
   }
 
   void _openDetail(MediaTitle title) {
@@ -117,7 +149,9 @@ class _MainShellState extends State<MainShell> {
   }
 
   Future<void> _playLocalItem(LocalVideoItem item) async {
-    final resumeAt = LocalMediaService.instance.resumePositionFor(item.id);
+    final resumeAt = PreferencesService.instance.autoResumePlayback
+        ? LocalMediaService.instance.resumePositionFor(item.id)
+        : Duration.zero;
     await _launchPlayer(
       item.toMediaTitle(),
       initialPosition: resumeAt,
@@ -146,7 +180,7 @@ class _MainShellState extends State<MainShell> {
                 onOpenDetail: _openDetail,
                 onPlayTitle: (t, {episode}) =>
                     _launchPlayer(t, episode: episode),
-                onOpenNotifications: () => setState(() => _tabIndex = 2),
+                onOpenNotifications: _openNotifications,
                 onOpenProfile: () => setState(() => _tabIndex = 4),
                 onRefresh: () => _loadCatalog(forceRefresh: true),
               ),

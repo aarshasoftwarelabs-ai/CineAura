@@ -2,6 +2,10 @@ package com.aarsha.cineaura
 
 import android.Manifest
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -36,11 +40,15 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val DEVICE_CHANNEL = "cineaura/device_controls"
         private const val LOCAL_MEDIA_CHANNEL = "cineaura/local_media"
+        private const val NOTIF_CHANNEL = "cineaura/notifications"
+        private const val ANDROID_NOTIF_CHANNEL_ID = "cimora_alerts"
         private const val REQ_VIDEO_PERMISSION = 4401
         private const val REQ_PICK_VIDEO = 4402
+        private const val REQ_NOTIF_PERMISSION = 4403
     }
 
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingNotifPermResult: MethodChannel.Result? = null
     private var pendingPickResult: MethodChannel.Result? = null
 
     private var streamServerSocket: ServerSocket? = null
@@ -202,6 +210,40 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            NOTIF_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasPermission" -> {
+                    result.success(hasNotificationPermission())
+                }
+                "requestPermission" -> {
+                    if (hasNotificationPermission()) {
+                        result.success(true)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        pendingNotifPermResult?.success(false)
+                        pendingNotifPermResult = result
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                            REQ_NOTIF_PERMISSION
+                        )
+                    } else {
+                        result.success(true)
+                    }
+                }
+                "showNotification" -> {
+                    val id = call.argument<Int>("id") ?: 1001
+                    val title = call.argument<String>("title") ?: "Cimora."
+                    val body = call.argument<String>("body") ?: ""
+                    showSystemNotification(id, title, body)
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -228,6 +270,56 @@ class MainActivity : FlutterActivity() {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    private fun hasNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+        return true
+    }
+
+    private fun showSystemNotification(id: Int, title: String, body: String) {
+        if (!hasNotificationPermission()) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                ANDROID_NOTIF_CHANNEL_ID,
+                "Cimora Releases & Downloads",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Live movie release drops, watchlist reminders, and local downloads"
+            }
+            nm.createNotificationChannel(channel)
+        }
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val pendingIntent = PendingIntent.getActivity(this, id, launchIntent, pendingFlags)
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, ANDROID_NOTIF_CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val notification = builder
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+        nm.notify(id, notification)
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
@@ -237,6 +329,12 @@ class MainActivity : FlutterActivity() {
         if (requestCode == REQ_VIDEO_PERMISSION) {
             val callback = pendingPermissionResult
             pendingPermissionResult = null
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            callback?.success(granted)
+        } else if (requestCode == REQ_NOTIF_PERMISSION) {
+            val callback = pendingNotifPermResult
+            pendingNotifPermResult = null
             val granted = grantResults.isNotEmpty() &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED
             callback?.success(granted)

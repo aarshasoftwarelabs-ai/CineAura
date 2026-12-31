@@ -99,7 +99,7 @@ class _CineAuraAppState extends State<CineAuraApp>
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'CineAura',
+      title: 'Cimora',
       debugShowCheckedModeBanner: false,
       theme: CineAuraTheme.darkTheme(),
       home: AnimatedSwitcher(

@@ -6,18 +6,21 @@ import 'package:movie_app/core/services/catalog_service.dart';
 import 'package:movie_app/core/services/device_controls_service.dart';
 import 'package:movie_app/core/services/gcore_streaming_service.dart';
 import 'package:movie_app/core/services/local_media_service.dart';
+import 'package:movie_app/core/services/notification_service.dart';
 import 'package:movie_app/core/services/preferences_service.dart';
 import 'package:movie_app/core/services/vault_crypto_service.dart';
 import 'package:movie_app/features/detail/detail_screen.dart';
 import 'package:movie_app/features/explore/explore_screen.dart';
 import 'package:movie_app/features/home/home_screen.dart';
 import 'package:movie_app/features/local/local_player_screen.dart';
+import 'package:movie_app/features/notifications/notifications_screen.dart';
 import 'package:movie_app/features/player/custom_video_player_screen.dart';
 import 'package:movie_app/features/shell/main_shell.dart';
 import 'package:movie_app/features/vault/vault_screen.dart';
 import 'package:movie_app/models/cinema_partner.dart';
 import 'package:movie_app/models/media_title.dart';
 import 'package:movie_app/widgets/ambient_glow_background.dart';
+import 'package:movie_app/widgets/cimora_wordmark.dart';
 import 'package:movie_app/widgets/cinema_peek_overlay.dart';
 import 'package:movie_app/widgets/walk_of_fame_partners_section.dart';
 import 'package:movie_app/widgets/card_deal_poster_rail.dart';
@@ -155,8 +158,8 @@ void main() {
       await tester.tap(find.text('Female'));
       await tester.pump(const Duration(milliseconds: 200));
 
-      await tester.ensureVisible(find.text('Enter CineAura →'));
-      await tester.tap(find.text('Enter CineAura →'));
+      await tester.ensureVisible(find.text('Enter Cimora →'));
+      await tester.tap(find.text('Enter Cimora →'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       // Option B 35mm Filmstrip Vertical Gate Roll finishes cleanly in 760ms
@@ -172,10 +175,12 @@ void main() {
       expect(find.byTooltip('Home'), findsNothing);
       expect(find.text('Folders'), findsOneWidget);
 
-      // Tap Movies custom icon tab to open HomeScreen catalog
+      // Tap Movies custom icon tab to open HomeScreen catalog with Cimora. wordmark
       await tester.tap(find.byTooltip('Movies'));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('RANN OF SHADOWS'), findsWidgets);
+      expect(find.byType(CimoraWordmark), findsOneWidget);
+      expect(find.byIcon(Icons.camera_rounded), findsNothing);
 
       // Verify tab navigation across Explore and Profile by nav icons
       await tester.tap(find.byTooltip('Explore'));
@@ -188,6 +193,21 @@ void main() {
       expect(find.text('Karan Shah'), findsOneWidget);
       expect(find.text('karan@cineaura.app'), findsOneWidget);
       expect(find.text('Play Downloaded Movies'), findsNothing);
+      expect(find.text('Overview'), findsOneWidget);
+      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text('Monthly Watch Story'), findsOneWidget);
+
+      // Switch to Settings segment and verify real controls + Privacy link
+      await tester.tap(find.text('Settings'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Default Startup Screen'), findsOneWidget);
+      expect(find.text('Auto-Resume Playback'), findsOneWidget);
+      expect(find.text('Swipe Brightness & Volume'), findsOneWidget);
+
+      await tester.tap(find.text('Movies').last);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(PreferencesService.instance.defaultStartupTab, equals(1));
+
       await tester.scrollUntilVisible(
         find.text('Privacy Policy, Copyright & TMDB Attribution'),
         200,
@@ -1494,6 +1514,145 @@ high/index.m3u8
       await tester.tap(find.text('Kasoombo.2024.4K.mp4'));
       await tester.pump();
       expect(played?.id, equals('local_2'));
+    },
+  );
+
+  testWidgets(
+    'Option 1 NotificationsScreen builds live release, watchlist, and local download alerts with Mark all read',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await PreferencesService.instance.init();
+      await PreferencesService.instance.toggleReleaseAlert('rel_1');
+
+      NotificationService.instance.seedForTest();
+      LocalMediaService.instance.seedForTest(
+        videos: const [
+          LocalVideoItem(
+            id: 'loc_1',
+            fileName: 'Chaal.Jeevi.Laiye.1080p.mkv',
+            folder: 'Download',
+            playUri: 'file:///storage/emulated/0/Download/Chaal.Jeevi.Laiye.1080p.mkv',
+            sizeBytes: 2147483648,
+            durationMs: 7800000,
+            width: 1920,
+            height: 1080,
+          ),
+        ],
+      );
+
+      const liveCatalog = [
+        MediaTitle(
+          id: 'rel_1',
+          title: 'Udta Teer',
+          tagline: 'Live Comedy',
+          overview: 'Live test',
+          category: MediaCategory.bollywood,
+          languageLabel: 'Hindi',
+          releaseYear: 2026,
+          rating: 8.8,
+          runtimeMinutes: 132,
+          posterUrl: '',
+          backdropUrl: '',
+          ambientColor: Color(0xFF00697D),
+          genres: ['Comedy'],
+          streamUrl: 'https://cdn.example.com/udta.mp4',
+          hasFullMovieVideo: true,
+        ),
+      ];
+
+      LocalVideoItem? playedLocal;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: NotificationsScreen(
+            catalog: liveCatalog,
+            onOpenDetail: (_) {},
+            onPlayTitle: (_) {},
+            onPlayLocal: (v) async {
+              playedLocal = v;
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Notifications'), findsOneWidget);
+      expect(find.text('Mark all read'), findsOneWidget);
+      expect(find.text('All (3)'), findsOneWidget);
+      expect(find.text('Chaal Jeevi Laiye 1080p ready in /Download'), findsOneWidget);
+      expect(find.text('Udta Teer is Ready to Watch'), findsOneWidget);
+      expect(find.text('Udta Teer (2026) Now Streaming'), findsOneWidget);
+
+      // Filter by Local & Play directly
+      await tester.tap(find.text('Local'));
+      await tester.pumpAndSettle();
+      expect(find.text('Udta Teer (2026) Now Streaming'), findsNothing);
+      expect(find.text('Play'), findsOneWidget);
+
+      await tester.tap(find.text('Play'));
+      await tester.pump();
+      expect(playedLocal?.id, equals('loc_1'));
+
+      // Mark all remaining read
+      await tester.tap(find.text('Mark all read'));
+      await tester.pumpAndSettle();
+      expect(find.text('All read'), findsOneWidget);
+      expect(
+        NotificationService.instance.unreadCount(
+          catalog: liveCatalog,
+          prefs: PreferencesService.instance,
+          localMedia: LocalMediaService.instance,
+        ),
+        equals(0),
+      );
+    },
+  );
+
+  testWidgets(
+    'HomeScreen triggers onRefresh cleanly on short 65px downward pull',
+    (WidgetTester tester) async {
+      var refreshed = false;
+      const sample = [
+        MediaTitle(
+          id: 'ref_1',
+          title: 'Short Pull Test Movie',
+          tagline: 'Quick refresh',
+          overview: 'Verify short swipe refresh',
+          category: MediaCategory.gujarati,
+          languageLabel: 'Gujarati',
+          releaseYear: 2026,
+          rating: 8.5,
+          runtimeMinutes: 120,
+          posterUrl: '',
+          backdropUrl: '',
+          ambientColor: Color(0xFF00697D),
+          genres: ['Drama'],
+          streamUrl: '',
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HomeScreen(
+              catalog: sample,
+              isLoading: false,
+              isActiveTab: false,
+              onOpenDetail: (_) {},
+              onPlayTitle: (_, {episode}) {},
+              onOpenNotifications: () {},
+              onRefresh: () async {
+                refreshed = true;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 65));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(refreshed, isTrue);
     },
   );
 }

@@ -9,7 +9,7 @@ import 'package:flutter/services.dart';
 class AppConfig {
   const AppConfig._();
 
-  static const String appName = 'CineAura';
+  static const String appName = 'Cimora';
   static const String tagline = 'EXPERIENCE THE THEATER';
 
   static const String _envTmdbApiKey = String.fromEnvironment('TMDB_API_KEY');
