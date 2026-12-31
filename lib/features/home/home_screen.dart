@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../core/services/catalog_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
+import '../../models/cinema_partner.dart';
 import '../../models/media_title.dart';
 import '../../widgets/ambient_glow_background.dart';
 import '../../widgets/card_deal_poster_rail.dart';
@@ -9,6 +11,7 @@ import '../../widgets/cinema_peek_overlay.dart';
 import '../../widgets/poster_image.dart';
 import '../../widgets/shimmer_skeleton.dart';
 import '../../widgets/star_film_reel_section.dart';
+import '../../widgets/walk_of_fame_partners_section.dart';
 
 /// Home Discovery screen featuring the finalized Arc Fan Hero Carousel,
 /// JioHotstar-style vertical scroll collapse with sticky frosted header,
@@ -43,6 +46,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _savedHeroPage = 0;
 
   MediaCategory _selectedCategory = MediaCategory.all;
+  List<CinemaPartner> _partners = CinemaPartner.defaultShowcase;
   ReleaseStatusFilter _releaseFilter = ReleaseStatusFilter.all;
 
   @override
@@ -68,6 +72,17 @@ class _HomeScreenState extends State<HomeScreen> {
         _verticalScrollN.value = next;
       }
     });
+    final cached = CatalogService.instance.cachedPartners;
+    if (cached != null && cached.isNotEmpty) {
+      _partners = cached;
+    }
+    _loadPartners();
+  }
+
+  Future<void> _loadPartners() async {
+    final loaded = await CatalogService.instance.fetchCinemaPartners();
+    if (!mounted) return;
+    setState(() => _partners = loaded);
   }
 
   @override
@@ -273,6 +288,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           : filtered.where((m) => m.isReleasedNow).toList(),
                       showRank: true,
                     ),
+                    const SizedBox(height: 20),
+                    WalkOfFamePartnersSection(partners: _partners),
                   ],
                 ),
               ),

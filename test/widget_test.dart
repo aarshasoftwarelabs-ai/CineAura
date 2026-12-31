@@ -11,7 +11,9 @@ import 'package:movie_app/features/detail/detail_screen.dart';
 import 'package:movie_app/features/explore/explore_screen.dart';
 import 'package:movie_app/features/home/home_screen.dart';
 import 'package:movie_app/features/player/custom_video_player_screen.dart';
+import 'package:movie_app/models/cinema_partner.dart';
 import 'package:movie_app/models/media_title.dart';
+import 'package:movie_app/widgets/walk_of_fame_partners_section.dart';
 import 'package:movie_app/widgets/card_deal_poster_rail.dart';
 import 'package:movie_app/widgets/star_film_reel_section.dart';
 import 'package:movie_app/widgets/vip_drop_radar_banner.dart';
@@ -1198,6 +1200,50 @@ high/index.m3u8
       ]);
       expect(parsed.providers.first.accessType, equals('Stream'));
       expect(parsed.providers.last.accessType, equals('Rent'));
+    },
+  );
+
+  testWidgets(
+    'WalkOfFamePartnersSection renders Brushed-Brass stars and switches Partner Pass on tap',
+    (WidgetTester tester) async {
+      const partners = [
+        CinemaPartner(
+          id: 'p1',
+          name: '@GujjuCinemaLive',
+          platform: 'Instagram',
+          followersLabel: '28K Followers',
+          tagline: 'Daily Dhollywood News',
+          profileUrl: 'https://instagram.com/gujjucinemalive',
+        ),
+        CinemaPartner(
+          id: 'p2',
+          name: 'Amdavad Film Club',
+          platform: 'YouTube',
+          followersLabel: '44K Subscribers',
+          tagline: 'Gujarati Short Films & Series',
+          profileUrl: 'https://youtube.com/@amdavadfilmclub',
+        ),
+      ];
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: WalkOfFamePartnersSection(partners: partners),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('★ WALK OF FAME'), findsOneWidget);
+      expect(find.text('28K Followers'), findsOneWidget);
+
+      await tester.tap(find.text('Amdavad Film Club').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('44K Subscribers'), findsOneWidget);
+      expect(find.text('Gujarati Short Films & Series'), findsOneWidget);
     },
   );
 }

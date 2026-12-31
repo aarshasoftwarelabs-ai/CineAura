@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../models/cinema_partner.dart';
 import '../../models/media_title.dart';
 import '../config/app_config.dart';
 import 'gcore_streaming_service.dart';
@@ -2708,5 +2709,33 @@ class CatalogService {
       }
     } catch (_) {}
     return null;
+  }
+
+  List<CinemaPartner>? _cachedPartners;
+  List<CinemaPartner>? get cachedPartners => _cachedPartners;
+
+  /// Fetches live Official Cinema Partners from Supabase (`cinema_partners`),
+  /// gracefully returning showcase slots when none are published yet.
+  Future<List<CinemaPartner>> fetchCinemaPartners() async {
+    if (!AppConfig.hasSupabase) {
+      return CinemaPartner.defaultShowcase;
+    }
+    try {
+      final rows = await Supabase.instance.client
+          .from('cinema_partners')
+          .select()
+          .eq('is_active', true)
+          .order('sort_order', ascending: true);
+      final list = (rows as List<dynamic>)
+          .whereType<Map<String, dynamic>>()
+          .map(CinemaPartner.fromSupabaseRow)
+          .where((p) => p.name.isNotEmpty)
+          .toList();
+      _cachedPartners =
+          list.isNotEmpty ? list : CinemaPartner.defaultShowcase;
+      return _cachedPartners!;
+    } catch (_) {
+      return _cachedPartners ?? CinemaPartner.defaultShowcase;
+    }
   }
 }

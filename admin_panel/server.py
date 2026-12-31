@@ -1328,6 +1328,35 @@ class AdminHandler(BaseHTTPRequestHandler):
             self._send_json(200, prog)
             return
 
+        if parsed.path == "/api/supabase/partners":
+            sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
+            sb_key = env.get("SUPABASE_ANON_KEY") or ""
+            if not sb_url or not sb_key:
+                self._send_json(200, {"ok": True, "partners": [], "needsTableSql": False})
+                return
+            bearer = _AUTH_SESSION.get("access_token") or sb_key
+            headers = {"apikey": sb_key}
+            if not sb_key.startswith("sb_publishable_") or _AUTH_SESSION.get("access_token"):
+                headers["Authorization"] = f"Bearer {bearer}"
+            st, data = http_json(
+                f"{sb_url}/rest/v1/cinema_partners?select=*&order=sort_order.asc,created_at.desc",
+                headers=headers,
+            )
+            if st >= 400:
+                msg = str(data).lower()
+                self._send_json(
+                    200,
+                    {
+                        "ok": False,
+                        "partners": [],
+                        "needsTableSql": "cinema_partners" in msg or st == 404 or "pgrst205" in msg,
+                        "detail": data,
+                    },
+                )
+            else:
+                self._send_json(200, {"ok": True, "partners": data if isinstance(data, list) else []})
+            return
+
         self._send_json(404, {"error": "Not found"})
 
     def do_POST(self):
@@ -1708,6 +1737,60 @@ class AdminHandler(BaseHTTPRequestHandler):
                     method="DELETE",
                     headers=headers,
                 )
+            self._send_json(200 if st < 400 else st, {"ok": st < 400, "detail": res})
+            return
+
+        if parsed.path == "/api/supabase/partners/add":
+            sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
+            sb_key = env.get("SUPABASE_ANON_KEY") or ""
+            if not _AUTH_SESSION.get("access_token"):
+                self._send_json(401, {"ok": False, "message": "Sign In to Supabase first."})
+                return
+            headers = {
+                "apikey": sb_key,
+                "Authorization": f"Bearer {_AUTH_SESSION['access_token']}",
+                "Prefer": "return=representation",
+            }
+            payload = {
+                "name": (body.get("name") or "").strip(),
+                "platform": (body.get("platform") or "Instagram").strip(),
+                "followers_label": (body.get("followers_label") or "Partner").strip(),
+                "tagline": (body.get("tagline") or "Official Cinema Partner").strip(),
+                "profile_url": (body.get("profile_url") or "").strip(),
+                "is_active": True,
+            }
+            if not payload["name"]:
+                self._send_json(400, {"ok": False, "message": "Partner name required"})
+                return
+            st, res = http_json(f"{sb_url}/rest/v1/cinema_partners", method="POST", headers=headers, payload=payload)
+            if st == 401 and _refresh_supabase_session(sb_url, sb_key):
+                headers["Authorization"] = f"Bearer {_AUTH_SESSION['access_token']}"
+                st, res = http_json(f"{sb_url}/rest/v1/cinema_partners", method="POST", headers=headers, payload=payload)
+            msg = str(res).lower()
+            self._send_json(
+                200 if st < 400 else st,
+                {
+                    "ok": st < 400,
+                    "partner": res,
+                    "needsTableSql": "cinema_partners" in msg or "pgrst205" in msg or st == 404,
+                    "message": res if st >= 400 else None,
+                },
+            )
+            return
+
+        if parsed.path == "/api/supabase/partners/delete":
+            sb_url = (env.get("SUPABASE_URL") or "").rstrip("/")
+            sb_key = env.get("SUPABASE_ANON_KEY") or ""
+            pid = str(body.get("id") or "").strip()
+            if not _AUTH_SESSION.get("access_token"):
+                self._send_json(401, {"ok": False, "message": "Sign In to Supabase first."})
+                return
+            headers = {"apikey": sb_key, "Authorization": f"Bearer {_AUTH_SESSION['access_token']}"}
+            st, res = http_json(
+                f"{sb_url}/rest/v1/cinema_partners?id=eq.{urllib.parse.quote(pid)}",
+                method="DELETE",
+                headers=headers,
+            )
             self._send_json(200 if st < 400 else st, {"ok": st < 400, "detail": res})
             return
 

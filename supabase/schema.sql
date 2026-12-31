@@ -195,6 +195,34 @@ $$;
 
 grant execute on function public.increment_upload_request(text, bigint, text, text) to anon, authenticated;
 
+-- Official Cinema Partners showcased on Home Walk of Fame
+create table if not exists public.cinema_partners (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  platform text not null default 'Instagram',
+  followers_label text not null default 'Partner',
+  tagline text not null default 'Official Cinema Partner',
+  profile_url text not null default '',
+  sort_order int not null default 0,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+alter table public.cinema_partners enable row level security;
+
+drop policy if exists "Public can read active cinema partners" on public.cinema_partners;
+create policy "Public can read active cinema partners"
+  on public.cinema_partners for select
+  using (is_active = true);
+
+drop policy if exists "Authenticated admins can write cinema partners" on public.cinema_partners;
+create policy "Authenticated admins can write cinema partners"
+  on public.cinema_partners for all to authenticated
+  using (true) with check (true);
+
+grant select on public.cinema_partners to anon, authenticated;
+grant insert, update, delete on public.cinema_partners to authenticated;
+
 -- Example: How to attach Full Movies & Multi-Audio (Hindi Dubbed + English, or Gujarati-only)
 -- insert into public.titles (title, category, original_language, media_type, poster_url, status)
 -- values ('MY HOLLYWOOD FILM', 'hollywood', 'en', 'movie', 'https://image.tmdb.org/t/p/w780/...', 'released');

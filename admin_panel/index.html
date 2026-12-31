@@ -373,6 +373,30 @@
         </div>
 
         <div class="card">
+          <div class="card-head">
+            <h2>★ Walk of Fame Partners</h2>
+            <button class="btn-ghost" style="padding:5px 10px;font-size:11.5px" onclick="loadPartners()">↻ Refresh</button>
+          </div>
+          <div class="row wrap" style="margin-bottom:8px">
+            <input id="pName" style="flex:1;min-width:120px" placeholder="@ChannelName" />
+            <select id="pPlatform" style="width:110px">
+              <option value="Instagram">Instagram</option>
+              <option value="YouTube">YouTube</option>
+            </select>
+          </div>
+          <div class="row wrap" style="margin-bottom:8px">
+            <input id="pFollowers" style="width:115px" placeholder="28K Fans" />
+            <input id="pUrl" style="flex:1;min-width:150px" placeholder="https://instagram.com/..." />
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <input id="pTagline" style="flex:1" placeholder="Tagline (e.g. Dhollywood News & Reviews)" />
+            <button class="btn-primary" style="padding:8px 12px;font-size:12px" onclick="addPartner()">+ Add Star</button>
+          </div>
+          <div id="partnerMsg" style="font-size:11.5px;color:var(--muted);margin-bottom:8px"></div>
+          <div id="partnersList" style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto"></div>
+        </div>
+
+        <div class="card">
           <div class="card-head"><h2>24×7 Cloud Setup (Laptop Off Streaming)</h2></div>
           <ol style="padding-left:18px;font-size:12.5px;color:#d1d5db;line-height:1.7">
             <li>Upload your <code>.mp4</code> / <code>.mkv</code> once to <b>Cloudflare R2</b> (10 GB Free, $0 egress) or <b>Backblaze B2</b> (10 GB Free).</li>
@@ -1335,11 +1359,74 @@
       }
     }
 
+    async function loadPartners() {
+      const box = document.getElementById('partnersList');
+      const msg = document.getElementById('partnerMsg');
+      const res = await fetch('/api/supabase/partners');
+      const data = await res.json();
+      if (data.needsTableSql) {
+        msg.style.color = 'var(--gold)';
+        msg.textContent = 'Optional: Run supabase/schema.sql in Supabase SQL Editor to manage live Walk-of-Fame stars here.';
+        box.innerHTML = '';
+        return;
+      }
+      const list = data.partners || [];
+      msg.textContent = list.length ? `${list.length} active Walk-of-Fame partner(s) live in app.` : 'No custom partners added yet (app displays default invitation stars).';
+      box.innerHTML = list.map(p => `
+        <div class="cat-row" style="padding:6px 8px">
+          <div class="info">
+            <h4>★ ${p.name}</h4>
+            <p>${p.platform} • ${p.followers_label}</p>
+          </div>
+          <button class="btn-danger" onclick="deletePartner('${String(p.id).replace(/'/g, "\\'")}')">Remove</button>
+        </div>
+      `).join('');
+    }
+
+    async function addPartner() {
+      const msg = document.getElementById('partnerMsg');
+      const payload = {
+        name: document.getElementById('pName').value.trim(),
+        platform: document.getElementById('pPlatform').value,
+        followers_label: document.getElementById('pFollowers').value.trim() || 'Partner',
+        profile_url: document.getElementById('pUrl').value.trim(),
+        tagline: document.getElementById('pTagline').value.trim() || 'Official Cinema Partner',
+      };
+      const res = await fetch('/api/supabase/partners/add', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        document.getElementById('pName').value = '';
+        document.getElementById('pFollowers').value = '';
+        document.getElementById('pUrl').value = '';
+        document.getElementById('pTagline').value = '';
+        msg.style.color = '#6ee7b7';
+        msg.textContent = 'Added Walk-of-Fame star live!';
+        await loadPartners();
+      } else {
+        msg.style.color = '#fca5a5';
+        msg.textContent = data.needsTableSql
+          ? 'Run supabase/schema.sql in Supabase SQL Editor first to create cinema_partners table.'
+          : (data.message || 'Sign in first to add partners.');
+      }
+    }
+
+    async function deletePartner(id) {
+      await fetch('/api/supabase/partners/delete', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({id})
+      });
+      await loadPartners();
+    }
+
     async function initDashboard() {
       const unlocked = await loadStatus();
       if (unlocked) {
         loadR2Files();
         loadPublishedTitles();
+        loadPartners();
       }
     }
 
