@@ -116,7 +116,7 @@ void main() {
       ];
 
       await tester.pumpWidget(
-        const CineAuraApp(skipSplash: true, initialCatalog: sampleCatalog),
+        const CineAuraApp(initialCatalog: sampleCatalog),
       );
       await tester.pump();
 

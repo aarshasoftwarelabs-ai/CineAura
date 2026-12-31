@@ -4,20 +4,17 @@ import 'core/theme/cineaura_theme.dart';
 import 'features/login/spotlight_login_screen.dart';
 import 'features/onboarding/mood_onboarding_screen.dart';
 import 'features/shell/main_shell.dart';
-import 'features/splash/theater_splash_screen.dart';
 import 'models/media_title.dart';
 
-/// Root CineAura application orchestrating the 3D Theater Splash,
-/// Mood Onboarding, Spotlight Studio Login with 35mm Filmstrip Gate Roll
-/// transition, and Main Discovery Shell.
+/// Root CineAura application orchestrating Mood Onboarding,
+/// Spotlight Studio Login with 35mm Filmstrip Gate Roll transition,
+/// and Main Discovery Shell.
 class CineAuraApp extends StatefulWidget {
   const CineAuraApp({
     super.key,
-    this.skipSplash = false,
     this.initialCatalog,
   });
 
-  final bool skipSplash;
   final List<MediaTitle>? initialCatalog;
 
   @override
@@ -26,7 +23,6 @@ class CineAuraApp extends StatefulWidget {
 
 class _CineAuraAppState extends State<CineAuraApp>
     with SingleTickerProviderStateMixin {
-  late bool _splashDone;
   late bool _onboarded;
   late bool _loggedIn;
   bool _rollingToHome = false;
@@ -37,7 +33,6 @@ class _CineAuraAppState extends State<CineAuraApp>
   @override
   void initState() {
     super.initState();
-    _splashDone = widget.skipSplash;
     final prefs = PreferencesService.instance;
     _onboarded = prefs.hasCompletedOnboarding;
     _loggedIn = prefs.hasCompletedLogin;
@@ -74,21 +69,6 @@ class _CineAuraAppState extends State<CineAuraApp>
   }
 
   Widget _buildActiveScreen() {
-    if (!_splashDone) {
-      return TheaterSplashScreen(
-        key: const ValueKey('splash'),
-        onFinished: () {
-          if (!mounted) return;
-          final prefs = PreferencesService.instance;
-          setState(() {
-            _splashDone = true;
-            _onboarded = prefs.hasCompletedOnboarding;
-            _loggedIn = prefs.hasCompletedLogin;
-          });
-        },
-      );
-    }
-
     if (!_onboarded) {
       return MoodOnboardingScreen(
         key: const ValueKey('onboarding'),
