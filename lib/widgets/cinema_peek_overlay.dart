@@ -208,14 +208,14 @@ class _CinemaPeekDialogState extends State<_CinemaPeekDialog>
                                     vertical: 12,
                                   ),
                                   decoration: BoxDecoration(
-                                    gradient: CineAuraTheme.primaryCtaGradient,
+                                    color: CineAuraTheme.brandMorpich,
                                     borderRadius: BorderRadius.circular(14),
                                   ),
                                   alignment: Alignment.center,
                                   child: const Text(
                                     '▶ Watch Now',
                                     style: TextStyle(
-                                      color: Colors.black,
+                                      color: Colors.white,
                                       fontWeight: FontWeight.w800,
                                       fontSize: 13,
                                     ),

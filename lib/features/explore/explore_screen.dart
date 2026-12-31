@@ -693,7 +693,7 @@ class _ExploreScreenState extends State<ExploreScreen>
                           child: Container(
                             padding: const EdgeInsets.symmetric(vertical: 11),
                             decoration: BoxDecoration(
-                              gradient: CineAuraTheme.primaryCtaGradient,
+                              color: CineAuraTheme.brandMorpich,
                               borderRadius: BorderRadius.circular(12),
                             ),
                             alignment: Alignment.center,
@@ -703,7 +703,7 @@ class _ExploreScreenState extends State<ExploreScreen>
                                     height: 15,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      color: Colors.black,
+                                      color: Colors.white,
                                     ),
                                   )
                                 : const Text(
@@ -713,7 +713,7 @@ class _ExploreScreenState extends State<ExploreScreen>
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w900,
-                                      color: Colors.black,
+                                      color: Colors.white,
                                     ),
                                   ),
                           ),

@@ -90,11 +90,11 @@ class _VipDropRadarBannerState extends State<VipDropRadarBanner>
                         height: 44,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          gradient: CineAuraTheme.primaryCtaGradient,
+                          color: CineAuraTheme.brandMorpich,
                           boxShadow: [
                             BoxShadow(
-                              color: CineAuraTheme.goldHighlight.withValues(
-                                alpha: 0.35 + pulse * 0.25,
+                              color: CineAuraTheme.brandMorpich.withValues(
+                                alpha: 0.45 + pulse * 0.25,
                               ),
                               blurRadius: 16,
                             ),
@@ -102,7 +102,7 @@ class _VipDropRadarBannerState extends State<VipDropRadarBanner>
                         ),
                         child: const Icon(
                           Icons.confirmation_num_rounded,
-                          color: Colors.black,
+                          color: Colors.white,
                           size: 22,
                         ),
                       ),
@@ -373,14 +373,11 @@ class _VipDropRadarBannerState extends State<VipDropRadarBanner>
                             vertical: 7.5,
                           ),
                           decoration: BoxDecoration(
-                            gradient: widget.hasRequested4k
-                                ? null
-                                : CineAuraTheme.primaryCtaGradient,
                             color: widget.hasRequested4k
                                 ? CineAuraTheme.successGreen.withValues(
                                     alpha: 0.18,
                                   )
-                                : null,
+                                : CineAuraTheme.brandMorpich,
                             borderRadius: BorderRadius.circular(99),
                             border: widget.hasRequested4k
                                 ? Border.all(color: CineAuraTheme.successGreen)
@@ -389,9 +386,9 @@ class _VipDropRadarBannerState extends State<VipDropRadarBanner>
                                 ? null
                                 : [
                                     BoxShadow(
-                                      color: CineAuraTheme.accentAmber
+                                      color: CineAuraTheme.brandMorpich
                                           .withValues(
-                                        alpha: 0.28 + pulse * 0.24,
+                                        alpha: 0.35 + pulse * 0.24,
                                       ),
                                       blurRadius: 14,
                                     ),
@@ -406,7 +403,7 @@ class _VipDropRadarBannerState extends State<VipDropRadarBanner>
                               fontWeight: FontWeight.w900,
                               color: widget.hasRequested4k
                                   ? CineAuraTheme.successGreen
-                                  : Colors.black,
+                                  : Colors.white,
                             ),
                           ),
                         ),

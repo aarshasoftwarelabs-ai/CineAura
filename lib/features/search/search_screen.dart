@@ -142,16 +142,12 @@ class _SearchScreenState extends State<SearchScreen> {
                         HapticFeedback.selectionClick();
                         setState(() => _releaseFilter = r);
                       },
-                      selectedColor: r == ReleaseStatusFilter.comingSoon
-                          ? CineAuraTheme.accentAmber.withValues(alpha: 0.85)
-                          : CineAuraTheme.primaryViolet,
+                      selectedColor: CineAuraTheme.brandMorpich,
                       backgroundColor: Colors.white.withValues(alpha: 0.07),
                       labelStyle: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: active && r == ReleaseStatusFilter.comingSoon
-                            ? Colors.black
-                            : (active ? Colors.white : Colors.white70),
+                        color: active ? Colors.white : Colors.white70,
                       ),
                       side: BorderSide(
                         color: Colors.white.withValues(alpha: 0.14),
@@ -224,19 +220,16 @@ class _SearchScreenState extends State<SearchScreen> {
                             ),
                             decoration: BoxDecoration(
                               color: title.isFullVideoPending
-                                  ? CineAuraTheme.accentAmber
-                                      .withValues(alpha: 0.92)
+                                  ? CineAuraTheme.brandMorpich
                                   : Colors.black.withValues(alpha: 0.65),
                               borderRadius: BorderRadius.circular(99),
                             ),
                             child: Text(
                               title.smartReleaseBadge,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w800,
-                                color: title.isFullVideoPending
-                                    ? Colors.black
-                                    : CineAuraTheme.goldHighlight,
+                                color: Colors.white,
                               ),
                             ),
                           ),

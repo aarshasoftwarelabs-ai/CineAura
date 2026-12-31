@@ -226,7 +226,7 @@ class _TicketTearDialogState extends State<_TicketTearDialog>
                       vertical: 14,
                     ),
                     decoration: const BoxDecoration(
-                      gradient: CineAuraTheme.primaryCtaGradient,
+                      color: CineAuraTheme.brandMorpich,
                       borderRadius: BorderRadius.vertical(
                         bottom: Radius.circular(22),
                       ),
@@ -240,7 +240,7 @@ class _TicketTearDialogState extends State<_TicketTearDialog>
                             Text(
                               'TEAR TO UNLOCK',
                               style: TextStyle(
-                                color: Colors.black,
+                                color: Colors.white,
                                 fontWeight: FontWeight.w900,
                                 fontSize: 13,
                               ),
@@ -248,7 +248,7 @@ class _TicketTearDialogState extends State<_TicketTearDialog>
                             Text(
                               'Admit 1 • Tap Stub',
                               style: TextStyle(
-                                color: Colors.black87,
+                                color: Colors.white70,
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -257,7 +257,7 @@ class _TicketTearDialogState extends State<_TicketTearDialog>
                         ),
                         Icon(
                           Icons.content_cut_rounded,
-                          color: Colors.black,
+                          color: Colors.white,
                           size: 22,
                         ),
                       ],

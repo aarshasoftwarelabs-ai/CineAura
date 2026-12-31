@@ -394,7 +394,7 @@ class _WalkOfFamePartnersSectionState extends State<WalkOfFamePartnersSection>
                         vertical: 9,
                       ),
                       decoration: BoxDecoration(
-                        gradient: CineAuraTheme.primaryCtaGradient,
+                        color: CineAuraTheme.brandMorpich,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
@@ -402,7 +402,7 @@ class _WalkOfFamePartnersSectionState extends State<WalkOfFamePartnersSection>
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w900,
-                          color: Colors.black,
+                          color: Colors.white,
                         ),
                       ),
                     ),

@@ -116,17 +116,9 @@ class _VaultScreenState extends State<VaultScreen> {
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(24),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    CineAuraTheme.primaryViolet.withValues(alpha: 0.22),
-                    CineAuraTheme.smokedCharcoal,
-                    CineAuraTheme.accentAmber.withValues(alpha: 0.14),
-                  ],
-                ),
+                color: const Color(0xFF0C1A20),
                 border: Border.all(
-                  color: CineAuraTheme.goldHighlight.withValues(alpha: 0.35),
+                  color: CineAuraTheme.brandMorpich.withValues(alpha: 0.75),
                 ),
               ),
               child: Row(
@@ -137,19 +129,11 @@ class _VaultScreenState extends State<VaultScreen> {
                     padding: const EdgeInsets.all(3),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      gradient: const LinearGradient(
-                        begin: Alignment.topRight,
-                        end: Alignment.bottomLeft,
-                        colors: [
-                          CineAuraTheme.primaryViolet,
-                          CineAuraTheme.goldHighlight,
-                          CineAuraTheme.accentAmber,
-                        ],
-                      ),
+                      color: CineAuraTheme.brandMorpich,
                       boxShadow: [
                         BoxShadow(
-                          color: CineAuraTheme.primaryViolet.withValues(
-                            alpha: 0.4,
+                          color: CineAuraTheme.brandMorpich.withValues(
+                            alpha: 0.45,
                           ),
                           blurRadius: 18,
                         ),
@@ -273,17 +257,9 @@ class _VaultScreenState extends State<VaultScreen> {
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(22),
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Color(0xFF2E1065),
-                      Color(0xFF1E1B2E),
-                      Color(0xFF451A03),
-                    ],
-                  ),
+                  color: const Color(0xFF0A1D24),
                   border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.16),
+                    color: CineAuraTheme.brandMorpich.withValues(alpha: 0.65),
                   ),
                 ),
                 child: Column(

@@ -10,14 +10,18 @@ class CineAuraTheme {
   static const Color glassFill = Color(0xB8222530);
   static const Color glassBorder = Color(0x28FFFFFF);
 
-  static const Color primaryViolet = Color(0xFF8B5CF6);
-  static const Color accentAmber = Color(0xFFF59E0B);
-  static const Color goldHighlight = Color(0xFFFDE68A);
+  static const Color brandMorpich = Color(0xFF00697D);
+  static const Color brandMorpichTint = Color(0xFF4FB8CC);
+
+  static const Color primaryViolet = brandMorpich;
+  static const Color accentAmber = brandMorpich;
+  static const Color goldHighlight = brandMorpichTint;
   static const Color crimsonCurtain = Color(0xFF7F1D1D);
   static const Color successGreen = Color(0xFF22C55E);
 
+  /// Pure solo Morpich accent (zero gradient) preserved on shared decorations.
   static const LinearGradient primaryCtaGradient = LinearGradient(
-    colors: [primaryViolet, accentAmber],
+    colors: [brandMorpich, brandMorpich],
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
   );
@@ -28,11 +32,11 @@ class CineAuraTheme {
       brightness: Brightness.dark,
       scaffoldBackgroundColor: obsidian,
       colorScheme: const ColorScheme.dark(
-        primary: primaryViolet,
-        secondary: accentAmber,
+        primary: brandMorpich,
+        secondary: brandMorpich,
         surface: smokedCharcoal,
         onPrimary: Colors.white,
-        onSecondary: Colors.black,
+        onSecondary: Colors.white,
         onSurface: Colors.white,
       ),
       appBarTheme: const AppBarTheme(

@@ -95,8 +95,8 @@ class _FrostedGlassNavBarState extends State<FrostedGlassNavBar> {
                           shape: BoxShape.circle,
                           gradient: RadialGradient(
                             colors: [
-                              CineAuraTheme.primaryViolet.withValues(
-                                alpha: 0.45,
+                              CineAuraTheme.brandMorpich.withValues(
+                                alpha: 0.55,
                               ),
                               Colors.transparent,
                             ],
@@ -116,13 +116,13 @@ class _FrostedGlassNavBarState extends State<FrostedGlassNavBar> {
                         width: _isStretching ? 20 : 6,
                         height: 5,
                         decoration: BoxDecoration(
-                          color: const Color(0xFFA855F7),
+                          color: CineAuraTheme.brandMorpichTint,
                           borderRadius: BorderRadius.circular(99),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(
-                                0xFFA855F7,
-                              ).withValues(alpha: 0.9),
+                              color: CineAuraTheme.brandMorpich.withValues(
+                                alpha: 0.9,
+                              ),
                               blurRadius: 10,
                               spreadRadius: 1.5,
                             ),

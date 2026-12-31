@@ -93,8 +93,8 @@ class _SpotlightLoginScreenState extends State<SpotlightLoginScreen>
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.dark(
-              primary: CineAuraTheme.accentAmber,
-              onPrimary: Colors.black,
+              primary: CineAuraTheme.brandMorpich,
+              onPrimary: Colors.white,
               surface: Color(0xFF151722),
               onSurface: Colors.white,
             ),
@@ -177,10 +177,8 @@ class _SpotlightLoginScreenState extends State<SpotlightLoginScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          AmbientGlowBackground(
-            ambientColor: _gender == 'Male'
-                ? CineAuraTheme.primaryViolet
-                : CineAuraTheme.accentAmber,
+          const AmbientGlowBackground(
+            ambientColor: CineAuraTheme.brandMorpich,
           ),
           SafeArea(
             child: Center(
@@ -200,11 +198,11 @@ class _SpotlightLoginScreenState extends State<SpotlightLoginScreen>
                             height: 30,
                             decoration: const BoxDecoration(
                               shape: BoxShape.circle,
-                              gradient: CineAuraTheme.primaryCtaGradient,
+                              color: CineAuraTheme.brandMorpich,
                             ),
                             child: const Icon(
                               Icons.camera_rounded,
-                              color: Colors.black,
+                              color: Colors.white,
                               size: 17,
                             ),
                           ),
@@ -274,26 +272,13 @@ class _SpotlightLoginScreenState extends State<SpotlightLoginScreen>
                                   padding: const EdgeInsets.all(3.5),
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    gradient: const LinearGradient(
-                                      begin: Alignment.topRight,
-                                      end: Alignment.bottomLeft,
-                                      colors: [
-                                        CineAuraTheme.primaryViolet,
-                                        CineAuraTheme.goldHighlight,
-                                        CineAuraTheme.accentAmber,
-                                      ],
-                                    ),
+                                    color: CineAuraTheme.brandMorpich,
                                     boxShadow: [
                                       BoxShadow(
-                                        color: CineAuraTheme.primaryViolet
+                                        color: CineAuraTheme.brandMorpich
                                             .withValues(alpha: glow),
-                                        blurRadius: 30,
+                                        blurRadius: 28,
                                         spreadRadius: 2,
-                                      ),
-                                      BoxShadow(
-                                        color: CineAuraTheme.accentAmber
-                                            .withValues(alpha: glow * 0.55),
-                                        blurRadius: 22,
                                       ),
                                     ],
                                   ),
@@ -547,13 +532,8 @@ class _SpotlightLoginScreenState extends State<SpotlightLoginScreen>
                                   ),
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(99),
-                                    gradient: active
-                                        ? const LinearGradient(
-                                            colors: [
-                                              CineAuraTheme.accentAmber,
-                                              CineAuraTheme.goldHighlight,
-                                            ],
-                                          )
+                                    color: active
+                                        ? CineAuraTheme.brandMorpich
                                         : null,
                                   ),
                                   child: Row(
@@ -565,7 +545,7 @@ class _SpotlightLoginScreenState extends State<SpotlightLoginScreen>
                                             : Icons.female_rounded,
                                         size: 17,
                                         color: active
-                                            ? Colors.black
+                                            ? Colors.white
                                             : Colors.white60,
                                       ),
                                       const SizedBox(width: 6),
@@ -575,7 +555,7 @@ class _SpotlightLoginScreenState extends State<SpotlightLoginScreen>
                                           fontSize: 13.5,
                                           fontWeight: FontWeight.w800,
                                           color: active
-                                              ? Colors.black
+                                              ? Colors.white
                                               : Colors.white70,
                                         ),
                                       ),
@@ -609,16 +589,11 @@ class _SpotlightLoginScreenState extends State<SpotlightLoginScreen>
                           height: 54,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(99),
-                            gradient: const LinearGradient(
-                              colors: [
-                                CineAuraTheme.primaryViolet,
-                                CineAuraTheme.accentAmber,
-                              ],
-                            ),
+                            color: CineAuraTheme.brandMorpich,
                             boxShadow: [
                               BoxShadow(
-                                color: CineAuraTheme.primaryViolet.withValues(
-                                  alpha: 0.4,
+                                color: CineAuraTheme.brandMorpich.withValues(
+                                  alpha: 0.45,
                                 ),
                                 blurRadius: 20,
                                 offset: const Offset(0, 8),
@@ -632,7 +607,7 @@ class _SpotlightLoginScreenState extends State<SpotlightLoginScreen>
                                     height: 22,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2.4,
-                                      color: Colors.black,
+                                      color: Colors.white,
                                     ),
                                   )
                                 : const Text(
@@ -640,7 +615,7 @@ class _SpotlightLoginScreenState extends State<SpotlightLoginScreen>
                                     style: TextStyle(
                                       fontSize: 15.5,
                                       fontWeight: FontWeight.w900,
-                                      color: Colors.black,
+                                      color: Colors.white,
                                       letterSpacing: 0.3,
                                     ),
                                   ),

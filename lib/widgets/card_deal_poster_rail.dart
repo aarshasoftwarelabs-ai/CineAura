@@ -442,18 +442,16 @@ class _PosterCardTile extends StatelessWidget {
                         ),
                         decoration: BoxDecoration(
                           color: title.isFullVideoPending
-                              ? CineAuraTheme.accentAmber.withValues(alpha: 0.92)
+                              ? CineAuraTheme.brandMorpich
                               : Colors.black.withValues(alpha: 0.65),
                           borderRadius: BorderRadius.circular(99),
                         ),
                         child: Text(
                           title.smartReleaseBadge,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 9.5,
                             fontWeight: FontWeight.w800,
-                            color: title.isFullVideoPending
-                                ? Colors.black
-                                : CineAuraTheme.goldHighlight,
+                            color: Colors.white,
                           ),
                         ),
                       ),

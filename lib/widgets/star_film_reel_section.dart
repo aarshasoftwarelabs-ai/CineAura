@@ -278,7 +278,7 @@ class _StarFilmReelSectionState extends State<StarFilmReelSection>
                                         ? Icons.expand_less_rounded
                                         : Icons.movie_filter_rounded,
                                     size: 11,
-                                    color: active ? Colors.black : Colors.white,
+                                    color: Colors.white,
                                   ),
                                 ),
                               ),
@@ -580,7 +580,7 @@ class _DealtMovieCard extends StatelessWidget {
                           style: const TextStyle(
                             fontSize: 9,
                             fontWeight: FontWeight.w800,
-                            color: CineAuraTheme.goldHighlight,
+                            color: Colors.white,
                           ),
                         ),
                       ),

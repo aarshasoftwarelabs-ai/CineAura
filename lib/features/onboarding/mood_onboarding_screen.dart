@@ -57,11 +57,11 @@ class _MoodOnboardingScreenState extends State<MoodOnboardingScreen> {
                         height: 34,
                         decoration: const BoxDecoration(
                           shape: BoxShape.circle,
-                          gradient: CineAuraTheme.primaryCtaGradient,
+                          color: CineAuraTheme.brandMorpich,
                         ),
                         child: const Icon(
                           Icons.camera_rounded,
-                          color: Colors.black,
+                          color: Colors.white,
                           size: 20,
                         ),
                       ),
@@ -122,33 +122,21 @@ class _MoodOnboardingScreenState extends State<MoodOnboardingScreen> {
                             ),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(99),
-                              gradient: active
-                                  ? LinearGradient(
-                                      colors: [
-                                        CineAuraTheme.primaryViolet.withValues(
-                                          alpha: 0.45,
-                                        ),
-                                        CineAuraTheme.accentAmber.withValues(
-                                          alpha: 0.35,
-                                        ),
-                                      ],
-                                    )
-                                  : null,
                               color: active
-                                  ? null
+                                  ? CineAuraTheme.brandMorpich.withValues(
+                                      alpha: 0.38,
+                                    )
                                   : Colors.white.withValues(alpha: 0.06),
                               border: Border.all(
                                 color: active
-                                    ? CineAuraTheme.goldHighlight.withValues(
-                                        alpha: 0.85,
-                                      )
+                                    ? CineAuraTheme.brandMorpich
                                     : Colors.white.withValues(alpha: 0.16),
-                                width: active ? 1.4 : 1.0,
+                                width: active ? 1.5 : 1.0,
                               ),
                               boxShadow: active
                                   ? [
                                       BoxShadow(
-                                        color: CineAuraTheme.primaryViolet
+                                        color: CineAuraTheme.brandMorpich
                                             .withValues(alpha: 0.35),
                                         blurRadius: 18,
                                       ),
@@ -190,14 +178,14 @@ class _MoodOnboardingScreenState extends State<MoodOnboardingScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       decoration: BoxDecoration(
-                        gradient: CineAuraTheme.primaryCtaGradient,
+                        color: CineAuraTheme.brandMorpich,
                         borderRadius: BorderRadius.circular(28),
                         boxShadow: [
                           BoxShadow(
-                            color: CineAuraTheme.primaryViolet.withValues(
-                              alpha: 0.45,
+                            color: CineAuraTheme.brandMorpich.withValues(
+                              alpha: 0.42,
                             ),
-                            blurRadius: 24,
+                            blurRadius: 22,
                             offset: const Offset(0, 8),
                           ),
                         ],
@@ -210,13 +198,13 @@ class _MoodOnboardingScreenState extends State<MoodOnboardingScreen> {
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
-                              color: Colors.black,
+                              color: Colors.white,
                             ),
                           ),
                           SizedBox(width: 8),
                           Icon(
                             Icons.arrow_forward_rounded,
-                            color: Colors.black,
+                            color: Colors.white,
                             size: 18,
                           ),
                         ],

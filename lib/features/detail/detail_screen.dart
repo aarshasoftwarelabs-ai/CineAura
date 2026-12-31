@@ -564,17 +564,12 @@ class _DetailScreenState extends State<DetailScreen> {
                               child: Container(
                                 height: 48,
                                 decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      CineAuraTheme.goldHighlight,
-                                      CineAuraTheme.accentAmber,
-                                    ],
-                                  ),
+                                  color: CineAuraTheme.brandMorpich,
                                   borderRadius: BorderRadius.circular(99),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: CineAuraTheme.accentAmber
-                                          .withValues(alpha: 0.42),
+                                      color: CineAuraTheme.brandMorpich
+                                          .withValues(alpha: 0.45),
                                       blurRadius: 22,
                                     ),
                                   ],
@@ -586,7 +581,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                           height: 18,
                                           child: CircularProgressIndicator(
                                             strokeWidth: 2,
-                                            color: Colors.black,
+                                            color: Colors.white,
                                           ),
                                         )
                                       : const Row(
@@ -595,7 +590,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                           children: [
                                             Icon(
                                               Icons.play_arrow_rounded,
-                                              color: Colors.black,
+                                              color: Colors.white,
                                               size: 20,
                                             ),
                                             SizedBox(width: 5),
@@ -604,7 +599,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                               style: TextStyle(
                                                 fontWeight: FontWeight.w900,
                                                 fontSize: 14,
-                                                color: Colors.black,
+                                                color: Colors.white,
                                               ),
                                             ),
                                           ],
@@ -694,17 +689,12 @@ class _DetailScreenState extends State<DetailScreen> {
                               child: Container(
                                 height: 48,
                                 decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      CineAuraTheme.goldHighlight,
-                                      CineAuraTheme.accentAmber,
-                                    ],
-                                  ),
+                                  color: CineAuraTheme.brandMorpich,
                                   borderRadius: BorderRadius.circular(99),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: CineAuraTheme.accentAmber
-                                          .withValues(alpha: 0.42),
+                                      color: CineAuraTheme.brandMorpich
+                                          .withValues(alpha: 0.45),
                                       blurRadius: 22,
                                     ),
                                   ],
@@ -716,7 +706,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                       alerted && !ticketUnlocked
                                           ? Icons.confirmation_num_rounded
                                           : Icons.play_arrow_rounded,
-                                      color: Colors.black,
+                                      color: Colors.white,
                                       size: 20,
                                     ),
                                     const SizedBox(width: 5),
@@ -730,7 +720,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                         style: const TextStyle(
                                           fontWeight: FontWeight.w900,
                                           fontSize: 14,
-                                          color: Colors.black,
+                                          color: Colors.white,
                                         ),
                                       ),
                                     ),
@@ -1055,12 +1045,10 @@ class _DetailScreenState extends State<DetailScreen> {
                                           ),
                                           child: Text(
                                             badgeText,
-                                            style: TextStyle(
+                                            style: const TextStyle(
                                               fontSize: 9,
                                               fontWeight: FontWeight.w900,
-                                              color: season.isUpcoming
-                                                  ? Colors.black
-                                                  : Colors.white,
+                                              color: Colors.white,
                                             ),
                                           ),
                                         ),
@@ -1217,8 +1205,8 @@ class _DetailScreenState extends State<DetailScreen> {
                                               vertical: 8,
                                             ),
                                             decoration: BoxDecoration(
-                                              gradient: CineAuraTheme
-                                                  .primaryCtaGradient,
+                                              color:
+                                                  CineAuraTheme.brandMorpich,
                                               borderRadius:
                                                   BorderRadius.circular(99),
                                             ),
@@ -1232,13 +1220,13 @@ class _DetailScreenState extends State<DetailScreen> {
                                                     child:
                                                         CircularProgressIndicator(
                                                       strokeWidth: 2,
-                                                      color: Colors.black,
+                                                      color: Colors.white,
                                                     ),
                                                   )
                                                 else
                                                   const Icon(
                                                     Icons.play_arrow_rounded,
-                                                    color: Colors.black,
+                                                    color: Colors.white,
                                                     size: 16,
                                                   ),
                                                 const SizedBox(width: 5),
@@ -1252,7 +1240,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                                       fontSize: 12,
                                                       fontWeight:
                                                           FontWeight.w900,
-                                                      color: Colors.black,
+                                                      color: Colors.white,
                                                     ),
                                                   ),
                                                 ),

@@ -318,11 +318,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         height: 28,
                         decoration: const BoxDecoration(
                           shape: BoxShape.circle,
-                          gradient: CineAuraTheme.primaryCtaGradient,
+                          color: CineAuraTheme.brandMorpich,
                         ),
                         child: const Icon(
                           Icons.camera_rounded,
-                          color: Colors.black,
+                          color: Colors.white,
                           size: 16,
                         ),
                       ),
@@ -486,8 +486,9 @@ class _HomeScreenState extends State<HomeScreen> {
               curve: Curves.easeOutCubic,
               padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
               decoration: BoxDecoration(
-                gradient: active ? CineAuraTheme.primaryCtaGradient : null,
-                color: active ? null : Colors.white.withValues(alpha: 0.08),
+                color: active
+                    ? CineAuraTheme.brandMorpich
+                    : Colors.white.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(99),
                 border: Border.all(
                   color: active
@@ -500,7 +501,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: active ? FontWeight.w800 : FontWeight.w500,
-                  color: active ? Colors.black : Colors.white.withValues(alpha: 0.85),
+                  color: active
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.85),
                 ),
               ),
             ),
@@ -610,14 +613,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                 vertical: 5,
                               ),
                               decoration: BoxDecoration(
-                                color: title.isFullVideoPending
-                                    ? CineAuraTheme.accentAmber
-                                        .withValues(alpha: 0.88)
-                                    : (title.isJustReleased
-                                        ? CineAuraTheme.primaryViolet
-                                            .withValues(alpha: 0.85)
-                                        : Colors.black
-                                            .withValues(alpha: 0.55)),
+                                color: (title.isFullVideoPending ||
+                                        title.isJustReleased)
+                                    ? CineAuraTheme.brandMorpich
+                                    : Colors.black.withValues(alpha: 0.55),
                                 borderRadius: BorderRadius.circular(99),
                                 border: Border.all(
                                   color: Colors.white.withValues(
@@ -631,12 +630,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                     : (title.isFullVideoPending
                                         ? '4K SOON • TRAILER'
                                         : '4K LIVE • ${title.smartReleaseBadge}'),
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w800,
-                                  color: title.isFullVideoPending
-                                      ? Colors.black
-                                      : Colors.white,
+                                  color: Colors.white,
                                 ),
                               ),
                             ),
@@ -686,7 +683,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                             vertical: 8,
                                           ),
                                           decoration: BoxDecoration(
-                                            color: Colors.white,
+                                            color: CineAuraTheme.brandMorpich,
                                             borderRadius:
                                                 BorderRadius.circular(99),
                                           ),
@@ -698,7 +695,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                     ? Icons
                                                         .confirmation_num_rounded
                                                     : Icons.play_arrow_rounded,
-                                                color: Colors.black,
+                                                color: Colors.white,
                                                 size: 18,
                                               ),
                                               const SizedBox(width: 4),
@@ -707,7 +704,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                     ? 'VIP Coming Soon'
                                                     : 'Watch Now',
                                                 style: const TextStyle(
-                                                  color: Colors.black,
+                                                  color: Colors.white,
                                                   fontWeight: FontWeight.w800,
                                                   fontSize: 12.5,
                                                 ),
