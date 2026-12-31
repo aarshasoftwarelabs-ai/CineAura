@@ -47,9 +47,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final ValueNotifier<double> _verticalScrollN = ValueNotifier<double>(0.0);
   int _savedHeroPage = 0;
 
-  MediaCategory _selectedCategory = MediaCategory.all;
   List<CinemaPartner> _partners = CinemaPartner.defaultShowcase;
-  ReleaseStatusFilter _releaseFilter = ReleaseStatusFilter.all;
 
   @override
   void initState() {
@@ -105,31 +103,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return _savedHeroPage.toDouble();
   }
 
-  List<MediaTitle> get _filteredTitles {
-    return widget.catalog.where((m) {
-      if (_selectedCategory != MediaCategory.all &&
-          m.category != _selectedCategory) {
-        return false;
-      }
-      if (_releaseFilter == ReleaseStatusFilter.released && !m.isReleasedNow) {
-        return false;
-      }
-      if (_releaseFilter == ReleaseStatusFilter.comingSoon && !m.isComingSoon) {
-        return false;
-      }
-      return true;
-    }).toList();
-  }
-
   List<MediaTitle> get _comingSoonSorted {
-    final list = widget.catalog.where((m) {
-      if (!m.isComingSoon) return false;
-      if (_selectedCategory != MediaCategory.all &&
-          m.category != _selectedCategory) {
-        return false;
-      }
-      return true;
-    }).toList();
+    final list = widget.catalog.where((m) => m.isComingSoon).toList();
     list.sort((a, b) => a.daysUntilRelease.compareTo(b.daysUntilRelease));
     return list;
   }
@@ -142,8 +117,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final filtered = _filteredTitles;
-    final heroList = filtered.take(8).toList();
+    final heroList = widget.catalog.take(8).toList();
     final heroWidget = widget.isLoading
         ? _buildHeroShimmer()
         : _buildArcFanCarousel(heroList);
@@ -168,7 +142,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             slivers: [
               SliverToBoxAdapter(
-                child: SizedBox(height: MediaQuery.paddingOf(context).top + 114),
+                child: SizedBox(height: MediaQuery.paddingOf(context).top + 66),
               ),
 
               // Arc Fan Hero Carousel clipped strictly inside its sliver bounds so it never bleeds into pills below
@@ -211,83 +185,52 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildReleaseFilterToggle(),
-                    const SizedBox(height: 18),
                     StarFilmReelSection(
-                      selectedCategory: _selectedCategory,
+                      selectedCategory: MediaCategory.all,
                       catalog: widget.catalog,
                       onOpenDetail: widget.onOpenDetail,
                     ),
                     const SizedBox(height: 22),
-                    if (_releaseFilter == ReleaseStatusFilter.comingSoon) ...[
+                    _buildCategoryRail(
+                      title: 'Gujarati Cinema',
+                      category: MediaCategory.gujarati,
+                      badge: 'GUJARATI',
+                    ),
+                    _buildCategoryRail(
+                      title: 'Bollywood Hits',
+                      category: MediaCategory.bollywood,
+                      badge: 'HINDI',
+                    ),
+                    _buildCategoryRail(
+                      title: 'South Movies • Hindi Dubbed',
+                      category: MediaCategory.south,
+                      badge: 'SOUTH HINDI',
+                    ),
+                    _buildCategoryRail(
+                      title: 'Hollywood • Hindi Dubbed & English',
+                      category: MediaCategory.hollywood,
+                      badge: 'DUAL AUDIO',
+                    ),
+                    _buildCategoryRail(
+                      title: 'Binge Web Series',
+                      category: MediaCategory.webSeries,
+                      badge: 'SERIES',
+                    ),
+                    if (_comingSoonSorted.isNotEmpty) ...[
                       _buildDealRail(
-                        title: 'Coming Soon • Release Dates',
-                        badge: 'UPCOMING',
+                        title: 'Coming Soon • Mark Your Calendar',
+                        badge: 'DATES',
                         items: _comingSoonSorted,
                         showRank: false,
                       ),
-                    ] else if (_selectedCategory == MediaCategory.all) ...[
-                      _buildCategoryRail(
-                        title: 'Gujarati Cinema',
-                        category: MediaCategory.gujarati,
-                        badge: 'GUJARATI',
-                      ),
-                      _buildCategoryRail(
-                        title: 'Bollywood Hits',
-                        category: MediaCategory.bollywood,
-                        badge: 'HINDI',
-                      ),
-                      _buildCategoryRail(
-                        title: 'South Movies • Hindi Dubbed',
-                        category: MediaCategory.south,
-                        badge: 'SOUTH HINDI',
-                      ),
-                      _buildCategoryRail(
-                        title: 'Hollywood • Hindi Dubbed & English',
-                        category: MediaCategory.hollywood,
-                        badge: 'DUAL AUDIO',
-                      ),
-                      _buildCategoryRail(
-                        title: 'Binge Web Series',
-                        category: MediaCategory.webSeries,
-                        badge: 'SERIES',
-                      ),
-                      if (_releaseFilter == ReleaseStatusFilter.all &&
-                          _comingSoonSorted.isNotEmpty) ...[
-                        _buildDealRail(
-                          title: 'Coming Soon • Mark Your Calendar',
-                          badge: 'DATES',
-                          items: _comingSoonSorted,
-                          showRank: false,
-                        ),
-                        const SizedBox(height: 22),
-                      ],
-                    ] else ...[
-                      _buildDealRail(
-                        title: '${_selectedCategory.label} • Released',
-                        badge: 'NOW STREAMING',
-                        items: filtered.where((m) => m.isReleasedNow).toList(),
-                        showRank: false,
-                      ),
-                      if (_releaseFilter == ReleaseStatusFilter.all &&
-                          _comingSoonSorted.isNotEmpty) ...[
-                        const SizedBox(height: 22),
-                        _buildDealRail(
-                          title: '${_selectedCategory.label} • Coming Soon',
-                          badge: 'UPCOMING',
-                          items: _comingSoonSorted,
-                          showRank: false,
-                        ),
-                      ],
+                      const SizedBox(height: 22),
                     ],
                     const SizedBox(height: 14),
                     _buildDealRail(
-                      title: _releaseFilter == ReleaseStatusFilter.comingSoon
-                          ? 'Releasing Next'
-                          : 'Top Picks • Gujarat & India',
-                      items: _releaseFilter == ReleaseStatusFilter.comingSoon
-                          ? _comingSoonSorted
-                          : filtered.where((m) => m.isReleasedNow).toList(),
+                      title: 'Top Picks • Gujarat & India',
+                      items: widget.catalog
+                          .where((m) => m.isReleasedNow)
+                          .toList(),
                       showRank: true,
                     ),
                     const SizedBox(height: 20),
@@ -406,8 +349,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  _buildCategoryPills(),
                 ],
               ),
               builder: (context, scrollY, headerChild) {
@@ -455,64 +396,6 @@ class _HomeScreenState extends State<HomeScreen> {
     widget.onOpenNotifications();
   }
 
-  Widget _buildCategoryPills() {
-    return SizedBox(
-      height: 36,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: MediaCategory.values.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final cat = MediaCategory.values[index];
-          final active = cat == _selectedCategory;
-          return GestureDetector(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              setState(() {
-                _selectedCategory = cat;
-                _savedHeroPage = 0;
-                _activeHeroIdxN.value = 0;
-                if (_heroPageCtrl.hasClients) {
-                  _heroPageCtrl.animateToPage(
-                    0,
-                    duration: const Duration(milliseconds: 320),
-                    curve: Curves.easeOutCubic,
-                  );
-                }
-              });
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
-              decoration: BoxDecoration(
-                color: active
-                    ? CineAuraTheme.brandMorpich
-                    : Colors.white.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(99),
-                border: Border.all(
-                  color: active
-                      ? Colors.transparent
-                      : Colors.white.withValues(alpha: 0.15),
-                ),
-              ),
-              child: Text(
-                cat.label,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: active ? FontWeight.w800 : FontWeight.w500,
-                  color: active
-                      ? Colors.white
-                      : Colors.white.withValues(alpha: 0.85),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   Widget _buildHeroShimmer() {
     return const Padding(
       padding: EdgeInsets.symmetric(horizontal: 42),
@@ -547,9 +430,7 @@ class _HomeScreenState extends State<HomeScreen> {
         SizedBox(
           height: heroHeight + 18,
           child: PageView.builder(
-            key: PageStorageKey<String>(
-              'hero_${_selectedCategory.name}_${_releaseFilter.name}',
-            ),
+            key: const PageStorageKey<String>('hero_all'),
             controller: _heroPageCtrl,
             clipBehavior: Clip.none,
             onPageChanged: (idx) {
@@ -799,63 +680,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildReleaseFilterToggle() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      child: Row(
-        children: ReleaseStatusFilter.values.map((filter) {
-          final active = _releaseFilter == filter;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: GestureDetector(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() {
-                  _releaseFilter = filter;
-                  _savedHeroPage = 0;
-                  _activeHeroIdxN.value = 0;
-                });
-                if (_heroPageCtrl.hasClients) {
-                  _heroPageCtrl.jumpToPage(0);
-                }
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: active
-                      ? (filter == ReleaseStatusFilter.comingSoon
-                          ? CineAuraTheme.accentAmber.withValues(alpha: 0.24)
-                          : CineAuraTheme.primaryViolet.withValues(alpha: 0.28))
-                      : Colors.white.withValues(alpha: 0.06),
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(
-                    color: active
-                        ? (filter == ReleaseStatusFilter.comingSoon
-                            ? CineAuraTheme.accentAmber
-                            : CineAuraTheme.primaryViolet)
-                        : Colors.white.withValues(alpha: 0.14),
-                  ),
-                ),
-                child: Text(
-                  filter.label,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: active ? FontWeight.w800 : FontWeight.w500,
-                    color: active ? Colors.white : Colors.white70,
-                  ),
-                ),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
   Widget _buildDealRail({
     required String title,
     required List<MediaTitle> items,
@@ -867,7 +691,7 @@ class _HomeScreenState extends State<HomeScreen> {
       badge: badge,
       items: items,
       showRank: showRank,
-      dealTriggerKey: '${_selectedCategory.name}_${_releaseFilter.name}',
+      dealTriggerKey: 'home_default',
       onTapTitle: widget.onOpenDetail,
       onLongPressTitle: _openPeek,
     );

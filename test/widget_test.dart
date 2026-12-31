@@ -157,19 +157,19 @@ void main() {
       await tester.pump(const Duration(milliseconds: 850));
       await tester.pump();
 
-      // Verify exact Frosted Glass Capsule Nav Bar tabs are visible
-      expect(find.text('Home'), findsOneWidget);
-      expect(find.text('Explore'), findsOneWidget);
-      expect(find.text('Search'), findsOneWidget);
-      expect(find.text('Profile'), findsOneWidget);
+      // Verify icon-only Frosted Glass Capsule Nav Bar tabs (no visible text labels)
+      expect(find.byTooltip('Home'), findsOneWidget);
+      expect(find.byTooltip('Explore'), findsOneWidget);
+      expect(find.byTooltip('Search'), findsOneWidget);
+      expect(find.byTooltip('Profile'), findsOneWidget);
       expect(find.text('RANN OF SHADOWS'), findsWidgets);
 
-      // Verify tab navigation across Explore, Search, and Profile
-      await tester.tap(find.text('Explore'));
+      // Verify tab navigation across Explore and Profile by nav icons
+      await tester.tap(find.byTooltip('Explore'));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Release Calendar'), findsOneWidget);
 
-      await tester.tap(find.text('Profile'));
+      await tester.tap(find.byTooltip('Profile'));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('My Profile'), findsOneWidget);
       expect(find.text('Karan Shah'), findsOneWidget);
@@ -1126,8 +1126,10 @@ void main() {
       await tester.pumpAndSettle();
 
       final heroBox = tester.getRect(find.byType(PageView));
-      final filterPillTop = tester.getTopLeft(find.text('Released')).dy;
-      expect(heroBox.bottom, lessThanOrEqualTo(filterPillTop));
+      expect(find.text('Released'), findsNothing);
+      expect(find.text('Web Series'), findsNothing);
+      final sheetTop = tester.getTopLeft(find.byType(StarFilmReelSection)).dy;
+      expect(heroBox.bottom, lessThanOrEqualTo(sheetTop));
 
       // Scroll down past Hero and then scroll back up to top.
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -520));
