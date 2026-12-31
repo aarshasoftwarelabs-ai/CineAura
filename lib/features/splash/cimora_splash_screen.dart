@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../widgets/cimora_wordmark.dart';
 
 /// Option 1 — Director Slate Clapper Snap Splash Screen (1.5s, 60fps).
 /// Seamless #00697D Solo Morpich canvas where the angled two-part slate bar
@@ -133,57 +134,63 @@ class _CimoraSplashScreenState extends State<CimoraSplashScreen>
                       ),
                     ),
                   ),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Opacity(
-                      opacity: slateOpacity,
-                      child: Transform.translate(
-                        offset: Offset(0, liftY),
-                        child: Transform.rotate(
-                          angle: angle,
-                          alignment: const Alignment(-0.65, 0.7),
-                          child: CustomPaint(
-                            size: const Size(192, 38),
-                            painter: const _SlateBarPainter(),
+                IntrinsicWidth(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Opacity(
+                        opacity: slateOpacity,
+                        child: Transform.translate(
+                          offset: Offset(0, liftY),
+                          child: Transform.rotate(
+                            angle: angle,
+                            alignment: const Alignment(-0.7, 0.7),
+                            child: const SizedBox(
+                              height: 36,
+                              child: CustomPaint(painter: SlateBarPainter()),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Opacity(
-                      opacity: wordT,
-                      child: Transform.translate(
-                        offset: Offset(0, wordY),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            const Text(
-                              'cimora',
-                              style: TextStyle(
+                      const SizedBox(height: 5),
+                      Opacity(
+                        opacity: wordT,
+                        child: Transform.translate(
+                          offset: Offset(0, wordY),
+                          child: Text.rich(
+                            TextSpan(
+                              text: 'cimora',
+                              style: const TextStyle(
                                 fontSize: 48,
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: -2.4,
-                                height: 1.0,
+                                height: 0.98,
                                 color: Colors.white,
                               ),
+                              children: [
+                                WidgetSpan(
+                                  alignment: PlaceholderAlignment.baseline,
+                                  baseline: TextBaseline.alphabetic,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(left: 3),
+                                    child: Container(
+                                      width: 10,
+                                      height: 10,
+                                      decoration: const BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: Color(0xFF7CE8FF),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 3),
-                            Container(
-                              width: 10,
-                              height: 10,
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Color(0xFF7CE8FF),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -192,45 +199,4 @@ class _CimoraSplashScreenState extends State<CimoraSplashScreen>
       ),
     );
   }
-}
-
-class _SlateBarPainter extends CustomPainter {
-  const _SlateBarPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final sx = size.width / 360.0;
-    final sy = size.height / 76.0;
-    canvas.save();
-    canvas.scale(sx, sy);
-
-    final cyanPaint = Paint()
-      ..color = const Color(0xFF7CE8FF)
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = true;
-    final cyanPath = Path()
-      ..moveTo(24, 48)
-      ..lineTo(150, 28)
-      ..lineTo(158, 48)
-      ..lineTo(32, 68)
-      ..close();
-    canvas.drawPath(cyanPath, cyanPaint);
-
-    final whitePaint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = true;
-    final whitePath = Path()
-      ..moveTo(172, 25)
-      ..lineTo(330, 2)
-      ..lineTo(338, 22)
-      ..lineTo(180, 45)
-      ..close();
-    canvas.drawPath(whitePath, whitePaint);
-
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _SlateBarPainter oldDelegate) => false;
 }

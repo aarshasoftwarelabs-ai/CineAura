@@ -1672,7 +1672,7 @@ high/index.m3u8
       );
       await tester.pump();
 
-      expect(find.text('cimora'), findsOneWidget);
+      expect(find.textContaining('cimora'), findsOneWidget);
       expect(done, isFalse);
 
       await tester.pump(const Duration(milliseconds: 1550));

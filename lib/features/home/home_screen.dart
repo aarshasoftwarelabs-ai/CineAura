@@ -332,7 +332,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   Row(
                     children: [
-                      const CimoraWordmark(fontSize: 23),
+                      const CimoraWordmark(fontSize: 22),
                       const Spacer(),
                       AnimatedBuilder(
                         animation: PreferencesService.instance,
