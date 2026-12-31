@@ -13,6 +13,8 @@ import 'package:movie_app/features/home/home_screen.dart';
 import 'package:movie_app/features/player/custom_video_player_screen.dart';
 import 'package:movie_app/models/cinema_partner.dart';
 import 'package:movie_app/models/media_title.dart';
+import 'package:movie_app/widgets/ambient_glow_background.dart';
+import 'package:movie_app/widgets/cinema_peek_overlay.dart';
 import 'package:movie_app/widgets/walk_of_fame_partners_section.dart';
 import 'package:movie_app/widgets/card_deal_poster_rail.dart';
 import 'package:movie_app/widgets/star_film_reel_section.dart';
@@ -1284,6 +1286,112 @@ high/index.m3u8
 
       expect(find.text('44K Subscribers'), findsOneWidget);
       expect(find.text('Gujarati Short Films & Series'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'HomeScreen Hero auto-scrolls and updates backside glow color per movie card',
+    (WidgetTester tester) async {
+      final movies = List.generate(3, (i) {
+        return MediaTitle(
+          id: 'glow_movie_$i',
+          title: 'Glow Movie $i',
+          tagline: '',
+          overview: 'Overview $i',
+          category: MediaCategory.gujarati,
+          languageLabel: 'Gujarati',
+          releaseYear: 2026,
+          releaseDate: DateTime(2026, 1, 1 + i),
+          runtimeMinutes: 120,
+          posterUrl: '',
+          backdropUrl: '',
+          genres: const ['Drama'],
+          rating: 8.5,
+          ambientColor: const Color(0xFF00697D),
+          streamUrl: '',
+        );
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HomeScreen(
+              catalog: movies,
+              isLoading: false,
+              onOpenDetail: (_) {},
+              onPlayTitle: (_, {episode}) {},
+              onOpenNotifications: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final glow0 = tester
+          .widget<AmbientGlowBackground>(find.byType(AmbientGlowBackground))
+          .ambientColor;
+
+      // Advance past 4200ms auto-scroll interval + 780ms slide duration
+      await tester.pump(const Duration(milliseconds: 4250));
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.pump();
+
+      final glow1 = tester
+          .widget<AmbientGlowBackground>(find.byType(AmbientGlowBackground))
+          .ambientColor;
+      expect(glow1, isNot(equals(glow0)));
+    },
+  );
+
+  testWidgets(
+    'CinemaPeekOverlay clips scaled image cleanly and omits Mute badge',
+    (WidgetTester tester) async {
+      const sample = MediaTitle(
+        id: 'peek_1',
+        title: 'Tamne Nahi Samjaay',
+        tagline: '',
+        overview: 'Generation gap comedy-drama.',
+        category: MediaCategory.gujarati,
+        languageLabel: 'Gujarati',
+        releaseYear: 2025,
+        rating: 9.0,
+        runtimeMinutes: 134,
+        posterUrl: '',
+        backdropUrl: '',
+        ambientColor: Color(0xFF00697D),
+        genres: ['Comedy'],
+        streamUrl: '',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () => showCinemaPeekOverlay(
+                    context: ctx,
+                    title: sample,
+                    onWatch: () {},
+                    onToggleWatchlist: () {},
+                    isInWatchlist: false,
+                  ),
+                  child: const Text('Open Peek'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Peek'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.text('Tamne Nahi Samjaay'), findsOneWidget);
+      expect(find.text('Watch Now'), findsOneWidget);
+      expect(find.textContaining('Mute'), findsNothing);
+      expect(find.byType(ClipRect), findsWidgets);
     },
   );
 }

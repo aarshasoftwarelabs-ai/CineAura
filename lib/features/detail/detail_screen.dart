@@ -310,30 +310,38 @@ class _DetailScreenState extends State<DetailScreen> {
                     fit: StackFit.expand,
                     children: [
                       // Holographic tilt-reactive Hero backdrop
-                      GestureDetector(
-                        onPanUpdate: (d) {
-                          setState(() {
-                            _tilt = Offset(
-                              (_tilt.dx + d.delta.dx * 0.015).clamp(-1.0, 1.0),
-                              (_tilt.dy + d.delta.dy * 0.015).clamp(-1.0, 1.0),
-                            );
-                          });
-                        },
-                        onPanEnd: (_) => setState(() => _tilt = Offset.zero),
-                        child: Hero(
-                          tag: 'poster_${widget.title.id}',
-                          child: Transform(
-                            alignment: Alignment.center,
-                            transform: Matrix4.identity()
-                              ..setEntry(3, 2, 0.0014)
-                              ..rotateY(_tilt.dx * 0.16)
-                              ..rotateX(-_tilt.dy * 0.16),
-                            child: PosterImage(
-                              url: widget.title.posterUrl.isNotEmpty
-                                  ? widget.title.posterUrl
-                                  : widget.title.backdropUrl,
-                              alignment: Alignment.topCenter,
-                              memCacheWidth: 900,
+                      ClipRect(
+                        child: GestureDetector(
+                          onPanUpdate: (d) {
+                            setState(() {
+                              _tilt = Offset(
+                                (_tilt.dx + d.delta.dx * 0.015).clamp(
+                                  -1.0,
+                                  1.0,
+                                ),
+                                (_tilt.dy + d.delta.dy * 0.015).clamp(
+                                  -1.0,
+                                  1.0,
+                                ),
+                              );
+                            });
+                          },
+                          onPanEnd: (_) => setState(() => _tilt = Offset.zero),
+                          child: Hero(
+                            tag: 'poster_${widget.title.id}',
+                            child: Transform(
+                              alignment: Alignment.center,
+                              transform: Matrix4.identity()
+                                ..setEntry(3, 2, 0.0014)
+                                ..rotateY(_tilt.dx * 0.16)
+                                ..rotateX(-_tilt.dy * 0.16),
+                              child: PosterImage(
+                                url: widget.title.posterUrl.isNotEmpty
+                                    ? widget.title.posterUrl
+                                    : widget.title.backdropUrl,
+                                alignment: Alignment.topCenter,
+                                memCacheWidth: 900,
+                              ),
                             ),
                           ),
                         ),
@@ -343,9 +351,10 @@ class _DetailScreenState extends State<DetailScreen> {
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
+                            stops: const [0.0, 0.45, 1.0],
                             colors: [
                               const Color(0x88090A0F),
-                              widget.title.ambientColor.withValues(alpha: 0.14),
+                              Colors.transparent,
                               CineAuraTheme.obsidian,
                             ],
                           ),

@@ -127,6 +127,7 @@ class _MainShellState extends State<MainShell> {
               HomeScreen(
                 catalog: _catalog,
                 isLoading: _loading,
+                isActiveTab: _tabIndex == 0,
                 onOpenDetail: _openDetail,
                 onPlayTitle: (t, {episode}) =>
                     _launchPlayer(t, episode: episode),
@@ -174,8 +175,8 @@ class _MainShellState extends State<MainShell> {
                         color: CineAuraTheme.glassFill,
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: _miniPlayer!.title.ambientColor.withValues(
-                            alpha: 0.5,
+                          color: CineAuraTheme.brandMorpich.withValues(
+                            alpha: 0.55,
                           ),
                         ),
                       ),

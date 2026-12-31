@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/theme/cineaura_theme.dart';
 
 /// Renders CineAura's dynamic Ambient Cinema radial halo layered over a zero-blur
-/// GPU aurora gradient that cross-fades cleanly when the active poster changes.
+/// GPU aurora gradient driven purely by the active movie poster's dominant color.
 class AmbientGlowBackground extends StatelessWidget {
   const AmbientGlowBackground({
     super.key,
@@ -20,32 +20,32 @@ class AmbientGlowBackground extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           AnimatedContainer(
-            duration: const Duration(milliseconds: 450),
+            duration: const Duration(milliseconds: 240),
             curve: Curves.easeOutCubic,
             decoration: BoxDecoration(
               gradient: RadialGradient(
-                center: const Alignment(0, -0.58),
-                radius: 1.05,
+                center: const Alignment(0, -0.42),
+                radius: 1.15,
                 colors: [
-                  ambientColor.withValues(alpha: 0.44),
-                  ambientColor.withValues(alpha: 0.13),
+                  ambientColor.withValues(alpha: 0.62),
+                  ambientColor.withValues(alpha: 0.22),
                   CineAuraTheme.obsidian,
                 ],
-                stops: const [0.0, 0.45, 0.92],
+                stops: const [0.0, 0.44, 0.92],
               ),
             ),
           ),
           if (enableAurora)
             AnimatedContainer(
-              duration: const Duration(milliseconds: 520),
+              duration: const Duration(milliseconds: 300),
               curve: Curves.easeOutCubic,
               decoration: BoxDecoration(
                 gradient: RadialGradient(
-                  center: const Alignment(0.55, -0.32),
-                  radius: 0.85,
+                  center: const Alignment(-0.55, -0.22),
+                  radius: 0.90,
                   colors: [
-                    CineAuraTheme.accentAmber.withValues(alpha: 0.08),
-                    ambientColor.withValues(alpha: 0.04),
+                    ambientColor.withValues(alpha: 0.22),
+                    ambientColor.withValues(alpha: 0.06),
                     Colors.transparent,
                   ],
                   stops: const [0.0, 0.45, 1.0],

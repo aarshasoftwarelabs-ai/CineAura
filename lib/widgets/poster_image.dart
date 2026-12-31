@@ -47,7 +47,7 @@ class PosterImage extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF1F1638), CineAuraTheme.smokedCharcoal],
+          colors: [Color(0xFF102026), CineAuraTheme.smokedCharcoal],
         ),
       ),
       alignment: Alignment.center,

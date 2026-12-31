@@ -218,21 +218,8 @@ class _StarFilmReelSectionState extends State<StarFilmReelSection>
                             color: CineAuraTheme.obsidian,
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: active
-                                  ? star.accentColor
-                                  : Colors.white.withValues(alpha: 0.14),
-                              width: active ? 1.8 : 1.0,
+                              color: Colors.white.withValues(alpha: 0.14),
                             ),
-                            boxShadow: active
-                                ? [
-                                    BoxShadow(
-                                      color: star.accentColor.withValues(
-                                        alpha: 0.35,
-                                      ),
-                                      blurRadius: 16,
-                                    ),
-                                  ]
-                                : null,
                           ),
                           clipBehavior: Clip.antiAlias,
                           child: Stack(
@@ -269,7 +256,7 @@ class _StarFilmReelSectionState extends State<StarFilmReelSection>
                                   ),
                                   decoration: BoxDecoration(
                                     color: active
-                                        ? star.accentColor
+                                        ? CineAuraTheme.brandMorpich
                                         : Colors.black.withValues(alpha: 0.65),
                                     borderRadius: BorderRadius.circular(99),
                                   ),
@@ -345,7 +332,7 @@ class _StarFilmReelSectionState extends State<StarFilmReelSection>
         color: CineAuraTheme.smokedCharcoal,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: star.accentColor.withValues(alpha: 0.48),
+          color: Colors.white.withValues(alpha: 0.12),
         ),
       ),
       clipBehavior: Clip.antiAlias,
@@ -361,7 +348,7 @@ class _StarFilmReelSectionState extends State<StarFilmReelSection>
                 animation: _curtainCtrl,
                 builder: (_, _) => CustomPaint(
                   painter: _ProjectorBeamPainter(
-                    color: star.accentColor,
+                    color: CineAuraTheme.brandMorpich,
                     progress: Curves.easeOut.transform(_curtainCtrl.value),
                   ),
                 ),
@@ -547,13 +534,18 @@ class _DealtMovieCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    PosterImage(url: movie.posterUrl, memCacheWidth: 320),
+                    PosterImage(
+                      url: movie.posterUrl,
+                      alignment: Alignment.topCenter,
+                      memCacheWidth: 320,
+                    ),
                     const DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [Colors.transparent, Color(0xAA090A0F)],
+                          stops: [0.35, 1.0],
+                          colors: [Colors.transparent, Color(0xD8090A0F)],
                         ),
                       ),
                     ),
@@ -625,14 +617,7 @@ class _StarMonogram extends StatelessWidget {
         : star.name.substring(0, 2).toUpperCase();
     return Container(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            star.accentColor.withValues(alpha: 0.45),
-            CineAuraTheme.obsidian,
-          ],
-        ),
+        color: CineAuraTheme.brandMorpich.withValues(alpha: 0.72),
       ),
       alignment: Alignment.center,
       child: Text(

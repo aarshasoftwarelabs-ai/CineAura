@@ -404,6 +404,7 @@ class _PosterCardTile extends StatelessWidget {
                   children: [
                     PosterImage(
                       url: title.posterUrl,
+                      alignment: Alignment.topCenter,
                       memCacheWidth: 360,
                     ),
                     const DecoratedBox(
@@ -411,9 +412,10 @@ class _PosterCardTile extends StatelessWidget {
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
+                          stops: [0.35, 1.0],
                           colors: [
                             Colors.transparent,
-                            Color(0xAA090A0F),
+                            Color(0xD8090A0F),
                           ],
                         ),
                       ),

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/services/catalog_service.dart';
+import '../../core/services/poster_color_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/cinema_partner.dart';
@@ -21,6 +23,7 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.catalog,
     required this.isLoading,
+    this.isActiveTab = true,
     required this.onOpenDetail,
     required this.onPlayTitle,
     required this.onOpenNotifications,
@@ -30,6 +33,7 @@ class HomeScreen extends StatefulWidget {
 
   final List<MediaTitle> catalog;
   final bool isLoading;
+  final bool isActiveTab;
   final ValueChanged<MediaTitle> onOpenDetail;
   final void Function(MediaTitle title, {EpisodeItem? episode}) onPlayTitle;
   final VoidCallback onOpenNotifications;
@@ -44,8 +48,11 @@ class _HomeScreenState extends State<HomeScreen> {
   late final PageController _heroPageCtrl;
   final ScrollController _scrollCtrl = ScrollController();
   final ValueNotifier<int> _activeHeroIdxN = ValueNotifier<int>(0);
+  final ValueNotifier<double> _heroPageN = ValueNotifier<double>(0.0);
   final ValueNotifier<double> _verticalScrollN = ValueNotifier<double>(0.0);
   int _savedHeroPage = 0;
+  Timer? _autoScrollTimer;
+  bool _userDraggingHero = false;
 
   List<CinemaPartner> _partners = CinemaPartner.defaultShowcase;
 
@@ -59,6 +66,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         final p = _heroPageCtrl.page;
         if (p == null) return;
+        _heroPageN.value = p;
         final rounded = p.round();
         _savedHeroPage = rounded;
         if (_activeHeroIdxN.value != rounded) {
@@ -77,6 +85,39 @@ class _HomeScreenState extends State<HomeScreen> {
       _partners = cached;
     }
     _loadPartners();
+    _startAutoScrollTimer();
+  }
+
+  void _startAutoScrollTimer() {
+    _autoScrollTimer?.cancel();
+    _autoScrollTimer = Timer.periodic(
+      const Duration(milliseconds: 4200),
+      (_) => _advanceHeroAutoScroll(),
+    );
+  }
+
+  void _advanceHeroAutoScroll() {
+    if (!mounted ||
+        !widget.isActiveTab ||
+        widget.isLoading ||
+        _userDraggingHero ||
+        _verticalScrollN.value >= 220) {
+      return;
+    }
+    if (!_heroPageCtrl.hasClients ||
+        _heroPageCtrl.positions.length != 1 ||
+        !_heroPageCtrl.position.hasContentDimensions) {
+      return;
+    }
+    final heroCount = widget.catalog.take(8).length;
+    if (heroCount <= 1) return;
+
+    final nextPage = (_savedHeroPage + 1) % heroCount;
+    _heroPageCtrl.animateToPage(
+      nextPage,
+      duration: Duration(milliseconds: nextPage == 0 ? 900 : 780),
+      curve: Curves.easeInOutCubic,
+    );
   }
 
   Future<void> _loadPartners() async {
@@ -87,11 +128,23 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _autoScrollTimer?.cancel();
     _heroPageCtrl.dispose();
     _scrollCtrl.dispose();
     _activeHeroIdxN.dispose();
+    _heroPageN.dispose();
     _verticalScrollN.dispose();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.catalog != oldWidget.catalog && widget.catalog.isNotEmpty) {
+      PosterColorService.instance.prefetch(
+        widget.catalog.take(8).map((m) => (id: m.id, posterUrl: m.posterUrl)),
+      );
+    }
   }
 
   double _currentHeroPage() {
@@ -109,15 +162,32 @@ class _HomeScreenState extends State<HomeScreen> {
     return list;
   }
 
-  Color _ambientForIndex(List<MediaTitle> heroList, int rawIdx) {
-    if (heroList.isEmpty) return CineAuraTheme.primaryViolet;
-    final idx = rawIdx.clamp(0, heroList.length - 1);
-    return heroList[idx].ambientColor;
+  Color _posterGlowFor(MediaTitle title) {
+    return PosterColorService.instance.colorFor(
+      id: title.id,
+      posterUrl: title.posterUrl,
+    );
+  }
+
+  Color _lerpedAmbientColor(List<MediaTitle> heroList, double page) {
+    if (heroList.isEmpty) return CineAuraTheme.brandMorpich;
+    final maxIdx = heroList.length - 1;
+    final low = page.floor().clamp(0, maxIdx);
+    final high = page.ceil().clamp(0, maxIdx);
+    final t = (page - page.floor()).clamp(0.0, 1.0);
+    final c1 = _posterGlowFor(heroList[low]);
+    final c2 = _posterGlowFor(heroList[high]);
+    return Color.lerp(c1, c2, t) ?? c1;
   }
 
   @override
   Widget build(BuildContext context) {
     final heroList = widget.catalog.take(8).toList();
+    if (heroList.isNotEmpty) {
+      PosterColorService.instance.prefetch(
+        heroList.map((m) => (id: m.id, posterUrl: m.posterUrl)),
+      );
+    }
     final heroWidget = widget.isLoading
         ? _buildHeroShimmer()
         : _buildArcFanCarousel(heroList);
@@ -125,10 +195,13 @@ class _HomeScreenState extends State<HomeScreen> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        ValueListenableBuilder<int>(
-          valueListenable: _activeHeroIdxN,
-          builder: (_, activeIdx, _) => AmbientGlowBackground(
-            ambientColor: _ambientForIndex(heroList, activeIdx),
+        AnimatedBuilder(
+          animation: Listenable.merge([
+            _heroPageN,
+            PosterColorService.instance.version,
+          ]),
+          builder: (_, _) => AmbientGlowBackground(
+            ambientColor: _lerpedAmbientColor(heroList, _heroPageN.value),
           ),
         ),
         RefreshIndicator(
@@ -429,62 +502,80 @@ class _HomeScreenState extends State<HomeScreen> {
       children: [
         SizedBox(
           height: heroHeight + 18,
-          child: PageView.builder(
-            key: const PageStorageKey<String>('hero_all'),
-            controller: _heroPageCtrl,
-            clipBehavior: Clip.none,
-            onPageChanged: (idx) {
-              _savedHeroPage = idx;
-              if (_activeHeroIdxN.value != idx) {
-                _activeHeroIdxN.value = idx;
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              if (n is ScrollStartNotification && n.dragDetails != null) {
+                _userDraggingHero = true;
+                _autoScrollTimer?.cancel();
+              } else if (n is ScrollEndNotification) {
+                _userDraggingHero = false;
+                _startAutoScrollTimer();
               }
+              return false;
             },
-            itemCount: heroList.length,
-            itemBuilder: (context, index) {
-              final title = heroList[index];
-              final staticCard = RepaintBoundary(
-                child: GestureDetector(
-                  onTap: () => widget.onOpenDetail(title),
-                  onLongPress: () => _openPeek(title),
-                  child: Hero(
-                    tag: 'poster_${title.id}',
-                    child: Container(
-                      margin: const EdgeInsets.fromLTRB(4, 10, 4, 20),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.22),
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: title.ambientColor.withValues(alpha: 0.20),
-                            blurRadius: 24,
-                            spreadRadius: -3,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          PosterImage(
-                            url: title.posterUrl,
-                            memCacheWidth: 700,
-                          ),
-                          const DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Color(0x44000000),
-                                  Colors.transparent,
-                                  Color(0xEE090A0F),
-                                ],
-                              ),
+            child: PageView.builder(
+              key: const PageStorageKey<String>('hero_all'),
+              controller: _heroPageCtrl,
+              clipBehavior: Clip.none,
+              onPageChanged: (idx) {
+                _savedHeroPage = idx;
+                if (_activeHeroIdxN.value != idx) {
+                  _activeHeroIdxN.value = idx;
+                }
+              },
+              itemCount: heroList.length,
+              itemBuilder: (context, index) {
+                final title = heroList[index];
+                final staticCard = RepaintBoundary(
+                  child: GestureDetector(
+                    onTap: () => widget.onOpenDetail(title),
+                    onLongPress: () => _openPeek(title),
+                    child: Hero(
+                      tag: 'poster_${title.id}',
+                      child: Container(
+                        margin: const EdgeInsets.fromLTRB(4, 10, 4, 20),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(24),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              blurRadius: 24,
+                              spreadRadius: -3,
+                              offset: const Offset(0, 10),
                             ),
+                          ],
+                        ),
+                        foregroundDecoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.16),
                           ),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(24),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              PosterImage(
+                                url: title.posterUrl,
+                                alignment: Alignment.topCenter,
+                                memCacheWidth: 700,
+                              ),
+                              const DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    stops: [0.0, 0.35, 0.78, 1.0],
+                                    colors: [
+                                      Color(0x44000000),
+                                      Colors.transparent,
+                                      Color(0xCC090A0F),
+                                      Color(0xF5090A0F),
+                                    ],
+                                  ),
+                                ),
+                              ),
                           Positioned(
                             top: 14,
                             left: 14,
@@ -624,6 +715,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
+              ),
               );
 
               return AnimatedBuilder(
@@ -649,6 +741,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               );
             },
+            ),
           ),
         ),
         const SizedBox(height: 6),

@@ -504,6 +504,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         children: [
                           PosterImage(
                             url: title.posterUrl,
+                            alignment: Alignment.topCenter,
                             memCacheWidth: 420,
                           ),
                           const DecoratedBox(
