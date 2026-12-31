@@ -72,7 +72,7 @@ Future<void> showLegalPrivacySheet(BuildContext context) {
                   icon: Icons.lock_outline_rounded,
                   title: 'Privacy, Data Safety & Local Player Access',
                   body:
-                      'Your profile, watchlist, and playback progress are stored locally on your device. When you grant video access on launch (Android READ_MEDIA_VIDEO / READ_EXTERNAL_STORAGE), Cimora indexes downloaded videos strictly on-device across folders like Download and Movies for local playback — private files are never uploaded to external servers and never shared or sold.',
+                      'Your profile, watchlist, and playback progress are stored locally on your device. When you grant video access on launch (Android READ_MEDIA_VIDEO / READ_EXTERNAL_STORAGE), Cimora indexes downloaded videos strictly on-device across folders like Download and Movies for local playback — private files are never uploaded to external servers and never shared or sold.\n\nCimora displays third-party advertisements served via Google AdMob, which may use device Advertising IDs in accordance with Google Privacy Policy.',
                 ),
                 const SizedBox(height: 12),
                 _policySection(

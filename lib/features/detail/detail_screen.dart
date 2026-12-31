@@ -6,6 +6,7 @@ import '../../core/services/catalog_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
+import '../../widgets/adaptive_banner_slot.dart';
 import '../../widgets/poster_image.dart';
 import '../../widgets/ticket_tear_dialog.dart';
 import '../../widgets/vip_drop_radar_banner.dart';
@@ -926,6 +927,8 @@ class _DetailScreenState extends State<DetailScreen> {
                           },
                         ),
                       ),
+
+                    const AdaptiveBannerSlot(margin: EdgeInsets.only(top: 18)),
 
                     if (widget.title.isSeries) ...[
                       const SizedBox(height: 24),

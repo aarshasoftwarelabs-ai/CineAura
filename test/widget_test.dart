@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:movie_app/app.dart';
+import 'package:movie_app/core/config/app_config.dart';
+import 'package:movie_app/core/services/admob_service.dart';
 import 'package:movie_app/core/services/catalog_service.dart';
 import 'package:movie_app/core/services/device_controls_service.dart';
 import 'package:movie_app/core/services/gcore_streaming_service.dart';
@@ -1679,4 +1681,19 @@ high/index.m3u8
       expect(done, isTrue);
     },
   );
+
+  test('AdMob config defaults to official Google Test IDs and respects test mode', () async {
+    expect(AppConfig.admobBannerUnitId, equals(AppConfig.testBannerUnitId));
+    expect(
+      AppConfig.admobInterstitialUnitId,
+      equals(AppConfig.testInterstitialUnitId),
+    );
+    expect(AppConfig.admobRewardedUnitId, equals(AppConfig.testRewardedUnitId));
+    expect(AppConfig.usingTestAds, isTrue);
+
+    AdMobService.instance.disableForTest();
+    expect(AdMobService.instance.isSupportedPlatform, isFalse);
+    await AdMobService.instance.showPrePlayInterstitialIfReady();
+    expect(await AdMobService.instance.showRewardedAdIfReady(), isTrue);
+  });
 }

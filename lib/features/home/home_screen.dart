@@ -9,6 +9,7 @@ import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/cinema_partner.dart';
 import '../../models/media_title.dart';
+import '../../widgets/adaptive_banner_slot.dart';
 import '../../widgets/ambient_glow_background.dart';
 import '../../widgets/card_deal_poster_rail.dart';
 import '../../widgets/cimora_wordmark.dart';
@@ -276,6 +277,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       title: 'Bollywood Hits',
                       category: MediaCategory.bollywood,
                       badge: 'HINDI',
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 18),
+                      child: AdaptiveBannerSlot(
+                        margin: EdgeInsets.only(bottom: 14),
+                      ),
                     ),
                     _buildCategoryRail(
                       title: 'South Movies • Hindi Dubbed',

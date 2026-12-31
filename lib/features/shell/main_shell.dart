@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import '../../core/services/admob_service.dart';
 import '../../core/services/catalog_service.dart';
 import '../../core/services/local_media_service.dart';
 import '../../core/services/notification_service.dart';
@@ -116,6 +117,8 @@ class _MainShellState extends State<MainShell> {
     Uri? offlineUri,
   }) async {
     setState(() => _miniPlayer = null);
+    await AdMobService.instance.showPrePlayInterstitialIfReady();
+    if (!mounted) return;
     final selectedTrack = audioTrack ?? title.effectiveAudioTracks.first;
 
     if (offlineUri == null && selectedTrack.isYoutube) {

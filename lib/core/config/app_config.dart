@@ -21,6 +21,12 @@ class AppConfig {
   static const String _envGcoreApiKey = String.fromEnvironment('GCORE_API_KEY');
   static const String _envR2PublicBaseUrl =
       String.fromEnvironment('R2_PUBLIC_BASE_URL');
+  static const String _envAdmobBannerId =
+      String.fromEnvironment('ADMOB_BANNER_UNIT_ID');
+  static const String _envAdmobInterstitialId =
+      String.fromEnvironment('ADMOB_INTERSTITIAL_UNIT_ID');
+  static const String _envAdmobRewardedId =
+      String.fromEnvironment('ADMOB_REWARDED_UNIT_ID');
 
   static String _fileTmdbApiKey = '';
   static String _fileTmdbReadToken = '';
@@ -28,6 +34,16 @@ class AppConfig {
   static String _fileSupabaseAnonKey = '';
   static String _fileGcoreApiKey = '';
   static String _fileR2PublicBaseUrl = '';
+  static String _fileAdmobBannerId = '';
+  static String _fileAdmobInterstitialId = '';
+  static String _fileAdmobRewardedId = '';
+
+  static const String testBannerUnitId =
+      'ca-app-pub-3940256099942544/9214589741';
+  static const String testInterstitialUnitId =
+      'ca-app-pub-3940256099942544/1033173712';
+  static const String testRewardedUnitId =
+      'ca-app-pub-3940256099942544/5224354917';
 
   static String get tmdbApiKey =>
       _envTmdbApiKey.isNotEmpty ? _envTmdbApiKey : _fileTmdbApiKey;
@@ -45,6 +61,28 @@ class AppConfig {
       _envR2PublicBaseUrl.isNotEmpty
           ? _envR2PublicBaseUrl
           : _fileR2PublicBaseUrl;
+
+  static String get admobBannerUnitId {
+    if (_envAdmobBannerId.isNotEmpty) return _envAdmobBannerId;
+    if (_fileAdmobBannerId.isNotEmpty) return _fileAdmobBannerId;
+    return testBannerUnitId;
+  }
+
+  static String get admobInterstitialUnitId {
+    if (_envAdmobInterstitialId.isNotEmpty) return _envAdmobInterstitialId;
+    if (_fileAdmobInterstitialId.isNotEmpty) return _fileAdmobInterstitialId;
+    return testInterstitialUnitId;
+  }
+
+  static String get admobRewardedUnitId {
+    if (_envAdmobRewardedId.isNotEmpty) return _envAdmobRewardedId;
+    if (_fileAdmobRewardedId.isNotEmpty) return _fileAdmobRewardedId;
+    return testRewardedUnitId;
+  }
+
+  static bool get usingTestAds =>
+      admobBannerUnitId == testBannerUnitId &&
+      admobInterstitialUnitId == testInterstitialUnitId;
 
   static const String tmdbBaseUrl = 'https://api.themoviedb.org/3';
   static const String tmdbImageBase = 'https://image.tmdb.org/t/p/w780';
@@ -68,6 +106,12 @@ class AppConfig {
       _fileGcoreApiKey = (map['GCORE_API_KEY'] as String? ?? '').trim();
       _fileR2PublicBaseUrl =
           (map['R2_PUBLIC_BASE_URL'] as String? ?? '').trim();
+      _fileAdmobBannerId =
+          (map['ADMOB_BANNER_UNIT_ID'] as String? ?? '').trim();
+      _fileAdmobInterstitialId =
+          (map['ADMOB_INTERSTITIAL_UNIT_ID'] as String? ?? '').trim();
+      _fileAdmobRewardedId =
+          (map['ADMOB_REWARDED_UNIT_ID'] as String? ?? '').trim();
     } catch (_) {
       // Optional local asset; ignore cleanly in tests or clean clones.
     }

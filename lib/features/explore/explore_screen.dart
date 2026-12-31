@@ -4,6 +4,7 @@ import '../../core/services/catalog_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
+import '../../widgets/adaptive_banner_slot.dart';
 import '../../widgets/poster_image.dart';
 import '../player/youtube_trailer_player_screen.dart';
 
@@ -214,7 +215,8 @@ class _ExploreScreenState extends State<ExploreScreen>
         ],
 
         if (released.isNotEmpty) ...[
-          const SizedBox(height: 24),
+          const AdaptiveBannerSlot(margin: EdgeInsets.only(top: 18)),
+          const SizedBox(height: 10),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [

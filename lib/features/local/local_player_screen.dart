@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/services/local_media_service.dart';
 import '../../core/theme/cineaura_theme.dart';
+import '../../widgets/adaptive_banner_slot.dart';
 import '../../widgets/quick_pull_refresh.dart';
 
 /// MX Player–style clean Local Folders & Video Browser.
@@ -254,7 +255,11 @@ class _LocalPlayerScreenState extends State<LocalPlayerScreen>
                   _buildPermissionCard(service),
                 ],
 
-                const SizedBox(height: 16),
+                const AdaptiveBannerSlot(
+                  margin: EdgeInsets.only(top: 12, bottom: 2),
+                ),
+
+                const SizedBox(height: 14),
 
                 if (showVideoList) ...[
                   if (visibleVideos.isEmpty)

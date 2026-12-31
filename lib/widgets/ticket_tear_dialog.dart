@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../core/services/admob_service.dart';
 import '../core/theme/cineaura_theme.dart';
 import '../models/media_title.dart';
 
@@ -73,6 +74,8 @@ class _TicketTearDialogState extends State<_TicketTearDialog>
   Future<void> _tearNow() async {
     if (_torn) return;
     HapticFeedback.heavyImpact();
+    final rewarded = await AdMobService.instance.showRewardedAdIfReady();
+    if (!mounted || !rewarded) return;
     setState(() => _torn = true);
     _tearCtrl.forward();
     _confettiCtrl.forward();

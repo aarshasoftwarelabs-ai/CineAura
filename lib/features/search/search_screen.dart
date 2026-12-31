@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
+import '../../widgets/adaptive_banner_slot.dart';
 import '../../widgets/cinema_peek_overlay.dart';
 import '../../widgets/poster_image.dart';
 
@@ -379,8 +380,11 @@ class _SearchScreenState extends State<SearchScreen> {
                   },
                 ),
 
+                // Inline Banner safely separated from Bento tiles & results
+                const AdaptiveBannerSlot(margin: EdgeInsets.only(top: 16)),
+
                 // Results Section Header
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [

@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.util.Properties
 
 plugins {
@@ -10,6 +11,19 @@ val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+}
+
+var admobAppIdFromEnv = "ca-app-pub-3940256099942544~3347511713"
+val appEnvFile = rootProject.file("../assets/env.json")
+if (appEnvFile.exists()) {
+    try {
+        val parsed = JsonSlurper().parse(appEnvFile) as? Map<*, *>
+        val rawId = parsed?.get("ADMOB_APP_ID")?.toString()?.trim()
+        if (!rawId.isNullOrEmpty() && rawId.startsWith("ca-app-pub-")) {
+            admobAppIdFromEnv = rawId
+        }
+    } catch (_: Exception) {
+    }
 }
 
 android {
@@ -28,6 +42,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["admobAppId"] = admobAppIdFromEnv
     }
 
     signingConfigs {
