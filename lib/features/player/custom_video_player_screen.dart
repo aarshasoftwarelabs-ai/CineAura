@@ -6,7 +6,6 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import '../../core/services/catalog_service.dart';
 import '../../core/services/device_controls_service.dart';
-import '../../core/services/download_vault_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../models/media_title.dart';
 import 'youtube_trailer_player_screen.dart';
@@ -253,16 +252,10 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
       } else if (widget.offlineUri != null) {
         playbackUri = widget.offlineUri!;
       } else {
-        final itemId = widget.episode != null
-            ? '${widget.title.id}_ep_${widget.episode!.id}'
-            : widget.title.id;
-        final vaultUri = await DownloadVaultService.instance
-            .getOfflinePlaybackUri(itemId);
         var fallbackUrl = _currentAudio.streamUrl.isNotEmpty
             ? _currentAudio.streamUrl
             : (widget.episode?.streamUrl ?? widget.title.streamUrl);
-        if (vaultUri == null &&
-            widget.title.id.startsWith('sb_') &&
+        if (widget.title.id.startsWith('sb_') &&
             _currentAudio.streamUrl == widget.title.streamUrl) {
           final freshUrl = await CatalogService.instance
               .fetchFreshStreamUrl(
@@ -274,7 +267,7 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
             fallbackUrl = freshUrl;
           }
         }
-        if (vaultUri == null && fallbackUrl.trim().isEmpty) {
+        if (fallbackUrl.trim().isEmpty) {
           if (!mounted) return;
           setState(() {
             _error =
@@ -283,10 +276,8 @@ class _CustomVideoPlayerScreenState extends State<CustomVideoPlayerScreen> {
           });
           return;
         }
-        playbackUri = vaultUri ?? Uri.parse(fallbackUrl.trim());
-        if (vaultUri == null) {
-          playbackUri = await _resolveBestStreamUri(playbackUri);
-        }
+        playbackUri = Uri.parse(fallbackUrl.trim());
+        playbackUri = await _resolveBestStreamUri(playbackUri);
       }
 
       await _clearSubscriptions();

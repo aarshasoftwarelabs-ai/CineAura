@@ -15,10 +15,18 @@ class PreferencesService extends ChangeNotifier {
   static const _kAutoDeleteKey = 'cineaura_auto_delete_watched';
   static const _kUnlockedTicketsKey = 'cineaura_unlocked_tickets';
   static const _kRequested4kKey = 'cineaura_requested_4k';
+  static const _kLoggedInKey = 'cineaura_logged_in';
+  static const _kFirstNameKey = 'cineaura_profile_first_name';
+  static const _kLastNameKey = 'cineaura_profile_last_name';
+  static const _kBirthdateKey = 'cineaura_profile_birthdate';
+  static const _kEmailKey = 'cineaura_profile_email';
+  static const _kGenderKey = 'cineaura_profile_gender';
+  static const _kAvatarIndexKey = 'cineaura_profile_avatar_index';
 
   SharedPreferences? _prefs;
 
   bool _hasCompletedOnboarding = false;
+  bool _hasCompletedLogin = false;
   Set<String> _selectedVibes = {'Gujarati', 'Bollywood', 'Web Series'};
   Set<String> _watchlistIds = {};
   Set<String> _releaseAlertIds = {};
@@ -26,8 +34,15 @@ class PreferencesService extends ChangeNotifier {
   Set<String> _requested4kIds = {};
   Map<String, double> _watchProgress = {};
   bool _autoDeleteWatched = false;
+  String _firstName = '';
+  String _lastName = '';
+  String _birthdate = '';
+  String _email = '';
+  String _gender = 'Male';
+  int _avatarIndex = 0;
 
   bool get hasCompletedOnboarding => _hasCompletedOnboarding;
+  bool get hasCompletedLogin => _hasCompletedLogin;
   Set<String> get selectedVibes => Set.unmodifiable(_selectedVibes);
   Set<String> get watchlistIds => Set.unmodifiable(_watchlistIds);
   Set<String> get releaseAlertIds => Set.unmodifiable(_releaseAlertIds);
@@ -35,10 +50,55 @@ class PreferencesService extends ChangeNotifier {
   Set<String> get requested4kIds => Set.unmodifiable(_requested4kIds);
   Map<String, double> get watchProgress => Map.unmodifiable(_watchProgress);
   bool get autoDeleteWatched => _autoDeleteWatched;
+  String get firstName => _firstName;
+  String get lastName => _lastName;
+  String get fullName => '$_firstName $_lastName'.trim();
+  String get birthdate => _birthdate;
+  String get email => _email;
+  String get gender => _gender;
+  int get avatarIndex => _avatarIndex;
+
+  /// Resolves the 3D Pixar-style cartoon avatar asset path for [gender] and [avatarIndex].
+  static String resolveAvatarAsset({
+    required String gender,
+    required int avatarIndex,
+  }) {
+    final prefix = gender.toLowerCase() == 'female' ? 'female' : 'male';
+    final idx = (avatarIndex.abs() % 3) + 1;
+    return 'assets/avatars/${prefix}_$idx.jpg';
+  }
+
+  /// Computes a deterministic 0..2 look index from user profile details.
+  static int computeAvatarSeed({
+    required String firstName,
+    required String lastName,
+    required String birthdate,
+    required String gender,
+  }) {
+    final seed = '${firstName.trim().toLowerCase()}|'
+        '${lastName.trim().toLowerCase()}|'
+        '${birthdate.trim()}|'
+        '${gender.toLowerCase()}';
+    var hash = 17;
+    for (var i = 0; i < seed.length; i++) {
+      hash = (hash * 31 + seed.codeUnitAt(i)) & 0x7fffffff;
+    }
+    return hash % 3;
+  }
+
+  String get avatarAssetPath =>
+      resolveAvatarAsset(gender: _gender, avatarIndex: _avatarIndex);
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
     _hasCompletedOnboarding = _prefs?.getBool(_kOnboardedKey) ?? false;
+    _hasCompletedLogin = _prefs?.getBool(_kLoggedInKey) ?? false;
+    _firstName = _prefs?.getString(_kFirstNameKey) ?? '';
+    _lastName = _prefs?.getString(_kLastNameKey) ?? '';
+    _birthdate = _prefs?.getString(_kBirthdateKey) ?? '';
+    _email = _prefs?.getString(_kEmailKey) ?? '';
+    _gender = _prefs?.getString(_kGenderKey) ?? 'Male';
+    _avatarIndex = _prefs?.getInt(_kAvatarIndexKey) ?? 0;
     final vibes = _prefs?.getStringList(_kVibesKey);
     if (vibes != null && vibes.isNotEmpty) {
       _selectedVibes = vibes.toSet();
@@ -132,6 +192,35 @@ class PreferencesService extends ChangeNotifier {
   Future<void> setAutoDeleteWatched(bool enabled) async {
     _autoDeleteWatched = enabled;
     await _prefs?.setBool(_kAutoDeleteKey, enabled);
+    notifyListeners();
+  }
+
+  /// Saves passwordless Spotlight Studio login details and AI 3D Avatar selection.
+  Future<void> saveUserProfile({
+    required String firstName,
+    required String lastName,
+    required String birthdate,
+    required String email,
+    required String gender,
+    required int avatarIndex,
+  }) async {
+    _firstName = firstName.trim();
+    _lastName = lastName.trim();
+    _birthdate = birthdate.trim();
+    _email = email.trim();
+    _gender = gender;
+    _avatarIndex = avatarIndex % 3;
+    _hasCompletedLogin = true;
+
+    await Future.wait([
+      _prefs?.setString(_kFirstNameKey, _firstName) ?? Future.value(),
+      _prefs?.setString(_kLastNameKey, _lastName) ?? Future.value(),
+      _prefs?.setString(_kBirthdateKey, _birthdate) ?? Future.value(),
+      _prefs?.setString(_kEmailKey, _email) ?? Future.value(),
+      _prefs?.setString(_kGenderKey, _gender) ?? Future.value(),
+      _prefs?.setInt(_kAvatarIndexKey, _avatarIndex) ?? Future.value(),
+      _prefs?.setBool(_kLoggedInKey, true) ?? Future.value(),
+    ]);
     notifyListeners();
   }
 }

@@ -1,7 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../core/services/catalog_service.dart';
-import '../../core/services/download_vault_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
 import '../../widgets/frosted_glass_nav_bar.dart';
@@ -17,9 +16,14 @@ import '../vault/vault_screen.dart';
 /// Main application shell hosting the 4 top-level tabs, the persistent
 /// glassmorphic Mini-Player Dock, and the Frosted Glass Capsule Bottom Nav Bar.
 class MainShell extends StatefulWidget {
-  const MainShell({super.key, this.initialCatalog});
+  const MainShell({
+    super.key,
+    this.initialCatalog,
+    this.onRequestEditProfile,
+  });
 
   final List<MediaTitle>? initialCatalog;
+  final VoidCallback? onRequestEditProfile;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -110,34 +114,6 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
-  Future<void> _playOfflineItem(
-    VaultDownloadItem item,
-    MediaTitle? matched,
-  ) async {
-    final uri = await DownloadVaultService.instance.getOfflinePlaybackUri(
-      item.id,
-    );
-    if (uri == null || !mounted) return;
-    final title = matched ??
-        MediaTitle(
-          id: item.titleId,
-          title: item.title,
-          tagline: 'Offline Encrypted Vault',
-          overview: item.subtitle,
-          category: MediaCategory.hollywood,
-          languageLabel: item.quality,
-          releaseYear: 2026,
-          rating: 8.5,
-          runtimeMinutes: 110,
-          posterUrl: item.posterUrl,
-          backdropUrl: item.posterUrl,
-          ambientColor: item.ambientColor,
-          genres: const ['Offline'],
-          streamUrl: '',
-        );
-    await _launchPlayer(title, offlineUri: uri);
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -155,6 +131,7 @@ class _MainShellState extends State<MainShell> {
                 onPlayTitle: (t, {episode}) =>
                     _launchPlayer(t, episode: episode),
                 onOpenNotifications: () => setState(() => _tabIndex = 1),
+                onOpenProfile: () => setState(() => _tabIndex = 3),
                 onRefresh: () => _loadCatalog(forceRefresh: true),
               ),
               ExploreScreen(
@@ -169,8 +146,8 @@ class _MainShellState extends State<MainShell> {
               ),
               VaultScreen(
                 catalog: _catalog,
-                onPlayOffline: _playOfflineItem,
                 onOpenDetail: _openDetail,
+                onEditProfile: widget.onRequestEditProfile,
               ),
             ],
           ),

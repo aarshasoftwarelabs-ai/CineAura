@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/services/catalog_service.dart';
-import '../../core/services/download_vault_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
@@ -290,16 +289,14 @@ class _DetailScreenState extends State<DetailScreen> {
   @override
   Widget build(BuildContext context) {
     final prefs = PreferencesService.instance;
-    final vault = DownloadVaultService.instance;
 
     return AnimatedBuilder(
-      animation: Listenable.merge([prefs, vault]),
+      animation: prefs,
       builder: (context, _) {
         final inList = prefs.isInWatchlist(widget.title.id);
         final alerted = prefs.hasReleaseAlert(widget.title.id);
         final requested4k = prefs.hasRequested4k(widget.title.id);
         final ticketUnlocked = prefs.isTicketUnlocked(widget.title.id);
-        final dlItem = vault.getById(widget.title.id);
 
         return Scaffold(
           backgroundColor: CineAuraTheme.obsidian,
@@ -797,46 +794,6 @@ class _DetailScreenState extends State<DetailScreen> {
                     // Row 2: Evenly Aligned Utility Actions
                     Row(
                       children: [
-                        if (widget.title.isDownloadable &&
-                            widget.title.isFullVideoReady) ...[
-                          Expanded(
-                            child: _utilityPill(
-                              icon: dlItem?.isCompleted == true
-                                  ? Icons.check_circle_rounded
-                                  : (dlItem != null && !dlItem.isPaused
-                                      ? Icons.pause_circle_outline_rounded
-                                      : Icons.download_rounded),
-                              iconColor: dlItem?.isCompleted == true
-                                  ? CineAuraTheme.successGreen
-                                  : Colors.white,
-                              label: dlItem?.isCompleted == true
-                                  ? 'Saved'
-                                  : (dlItem != null
-                                      ? '${(dlItem.progress * 100).round()}%'
-                                      : '${widget.title.fileSizeMb} MB'),
-                              progress: (dlItem != null && !dlItem.isCompleted)
-                                  ? dlItem.progress
-                                  : null,
-                              active: dlItem?.isCompleted == true,
-                              onTap: () {
-                                HapticFeedback.mediumImpact();
-                                if (dlItem == null) {
-                                  vault.startDownload(title: widget.title);
-                                } else if (dlItem.isPaused) {
-                                  vault.resumeDownload(widget.title);
-                                } else if (!dlItem.isCompleted) {
-                                  vault.pauseDownload(dlItem.id);
-                                } else {
-                                  widget.onPlay(
-                                    widget.title,
-                                    audioTrack: _activeAudioTrack,
-                                  );
-                                }
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
                         Expanded(
                           child: _utilityPill(
                             icon: inList
@@ -1368,9 +1325,6 @@ class _DetailScreenState extends State<DetailScreen> {
                           ),
                         ),
                       ..._seasonEpisodes.map((ep) {
-                        final epDl = vault.getById(
-                          '${widget.title.id}_ep_${ep.id}',
-                        );
                         final hasEpStream = ep.streamUrl.trim().isNotEmpty;
                         return Container(
                           margin: const EdgeInsets.only(bottom: 12),
@@ -1490,40 +1444,6 @@ class _DetailScreenState extends State<DetailScreen> {
                                     ],
                                   ),
                                 ),
-                                if (hasEpStream && ep.isDownloadable)
-                                  IconButton(
-                                    onPressed: () {
-                                      HapticFeedback.selectionClick();
-                                      if (epDl == null) {
-                                        vault.startDownload(
-                                          title: widget.title,
-                                          episode: ep,
-                                        );
-                                      } else if (!epDl.isCompleted) {
-                                        vault.pauseDownload(epDl.id);
-                                      }
-                                    },
-                                    icon: epDl != null && !epDl.isCompleted
-                                        ? SizedBox(
-                                            width: 20,
-                                            height: 20,
-                                            child: CircularProgressIndicator(
-                                              value: epDl.progress,
-                                              strokeWidth: 2.2,
-                                              color:
-                                                  CineAuraTheme.primaryViolet,
-                                            ),
-                                          )
-                                        : Icon(
-                                            epDl?.isCompleted == true
-                                                ? Icons.check_circle_rounded
-                                                : Icons
-                                                    .arrow_circle_down_rounded,
-                                            color: epDl?.isCompleted == true
-                                                ? CineAuraTheme.successGreen
-                                                : Colors.white70,
-                                          ),
-                                  ),
                               ],
                             ),
                           ),

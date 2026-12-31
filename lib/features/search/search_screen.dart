@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../core/services/download_vault_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
@@ -28,7 +27,6 @@ class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _queryCtrl = TextEditingController();
   MediaCategory _category = MediaCategory.all;
   ReleaseStatusFilter _releaseFilter = ReleaseStatusFilter.all;
-  bool _offlineOnly = false;
 
   @override
   void dispose() {
@@ -46,9 +44,6 @@ class _SearchScreenState extends State<SearchScreen> {
         return false;
       }
       if (_releaseFilter == ReleaseStatusFilter.comingSoon && !m.isComingSoon) {
-        return false;
-      }
-      if (_offlineOnly && !DownloadVaultService.instance.isDownloaded(m.id)) {
         return false;
       }
       if (q.isEmpty) return true;
@@ -164,19 +159,6 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   );
                 }),
-                FilterChip(
-                  label: const Text('Offline Saved'),
-                  selected: _offlineOnly,
-                  onSelected: (v) => setState(() => _offlineOnly = v),
-                  selectedColor: CineAuraTheme.successGreen.withValues(
-                    alpha: 0.35,
-                  ),
-                  backgroundColor: Colors.white.withValues(alpha: 0.07),
-                  labelStyle: const TextStyle(fontSize: 12, color: Colors.white),
-                  side: BorderSide(
-                    color: Colors.white.withValues(alpha: 0.14),
-                  ),
-                ),
               ],
             ),
           ),

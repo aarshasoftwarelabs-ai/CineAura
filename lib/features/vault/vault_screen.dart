@@ -1,26 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../core/services/download_vault_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/theme/cineaura_theme.dart';
 import '../../models/media_title.dart';
 import '../../widgets/legal_privacy_sheet.dart';
 import '../../widgets/poster_image.dart';
 
-/// My Vault: Encrypted In-App Offline Downloads, Storage Meter, Watchlist,
-/// and Kinetic Monthly Watch Story cards.
+/// Profile & Watchlist hub displaying the user's Pixar-3D Spotlight Avatar,
+/// Live Monthly Watch Story cards, Personal Watchlist, and Legal/TMDB Attribution.
 class VaultScreen extends StatefulWidget {
   const VaultScreen({
     super.key,
     required this.catalog,
-    required this.onPlayOffline,
     required this.onOpenDetail,
+    this.onEditProfile,
   });
 
   final List<MediaTitle> catalog;
-  final Future<void> Function(VaultDownloadItem item, MediaTitle? title)
-      onPlayOffline;
   final ValueChanged<MediaTitle> onOpenDetail;
+  final VoidCallback? onEditProfile;
 
   @override
   State<VaultScreen> createState() => _VaultScreenState();
@@ -30,10 +28,8 @@ class _VaultScreenState extends State<VaultScreen> {
   int _storyIndex = 0;
 
   List<({String badge, String value, String unit, String sub})> _buildLiveStories(
-    DownloadVaultService vault,
     PreferencesService prefs,
   ) {
-    final completedCount = vault.items.where((i) => i.isCompleted).length;
     final watchedCount = prefs.watchProgress.length;
     final watchlistCount = prefs.watchlistIds.length;
     final liveCatalogCount = widget.catalog.length;
@@ -43,7 +39,8 @@ class _VaultScreenState extends State<VaultScreen> {
         badge: 'LIVE PLATFORM STATS',
         value: '$liveCatalogCount',
         unit: 'Live Movies & Series',
-        sub: 'Real-time synced across Gujarati, Bollywood, Hollywood & Web Series',
+        sub:
+            'Real-time synced across Gujarati, Bollywood, South, Hollywood & Web Series',
       ),
       (
         badge: 'YOUR ACTIVITY',
@@ -51,29 +48,23 @@ class _VaultScreenState extends State<VaultScreen> {
         unit: 'Titles Started • $watchlistCount Saved',
         sub: 'Your personal watchlist & watch progress sync live',
       ),
-      (
-        badge: 'OFFLINE VAULT',
-        value: '$completedCount',
-        unit: 'Downloaded (${vault.formattedUsedStorage})',
-        sub: 'AES-256 encrypted inside CineAura for Airplane Mode playback',
-      ),
     ];
   }
 
   @override
   Widget build(BuildContext context) {
-    final vault = DownloadVaultService.instance;
     final prefs = PreferencesService.instance;
 
     return AnimatedBuilder(
-      animation: Listenable.merge([vault, prefs]),
+      animation: prefs,
       builder: (context, _) {
-        final downloads = vault.items;
-        final watchlist = widget.catalog
-            .where((m) => prefs.isInWatchlist(m.id))
-            .toList();
-        final stories = _buildLiveStories(vault, prefs);
+        final watchlist =
+            widget.catalog.where((m) => prefs.isInWatchlist(m.id)).toList();
+        final stories = _buildLiveStories(prefs);
         final story = stories[_storyIndex % stories.length];
+        final displayName = prefs.fullName.isNotEmpty
+            ? prefs.fullName
+            : 'CineAura Member';
 
         return ListView(
           padding: EdgeInsets.fromLTRB(
@@ -87,7 +78,7 @@ class _VaultScreenState extends State<VaultScreen> {
               children: [
                 const Flexible(
                   child: Text(
-                    'My Vault',
+                    'My Profile',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -101,45 +92,7 @@ class _VaultScreenState extends State<VaultScreen> {
                 GestureDetector(
                   onTap: () => showLegalPrivacySheet(context),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: CineAuraTheme.primaryViolet.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(99),
-                      border: Border.all(
-                        color: CineAuraTheme.primaryViolet.withValues(
-                          alpha: 0.45,
-                        ),
-                      ),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.verified_user_rounded,
-                          size: 13,
-                          color: Color(0xFFD8B4FE),
-                        ),
-                        SizedBox(width: 5),
-                        Text(
-                          'Encrypted In-App Only',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFFE9D5FF),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                GestureDetector(
-                  onTap: () => showLegalPrivacySheet(context),
-                  child: Container(
-                    padding: const EdgeInsets.all(6),
+                    padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.08),
                       shape: BoxShape.circle,
@@ -149,7 +102,7 @@ class _VaultScreenState extends State<VaultScreen> {
                     ),
                     child: const Icon(
                       Icons.policy_outlined,
-                      size: 15,
+                      size: 16,
                       color: CineAuraTheme.goldHighlight,
                     ),
                   ),
@@ -158,231 +111,147 @@ class _VaultScreenState extends State<VaultScreen> {
             ),
             const SizedBox(height: 16),
 
-            // Storage Meter Card
+            // 3D Pixar Spotlight Profile Card
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: CineAuraTheme.smokedCharcoal,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                borderRadius: BorderRadius.circular(24),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    CineAuraTheme.primaryViolet.withValues(alpha: 0.22),
+                    CineAuraTheme.smokedCharcoal,
+                    CineAuraTheme.accentAmber.withValues(alpha: 0.14),
+                  ],
+                ),
+                border: Border.all(
+                  color: CineAuraTheme.goldHighlight.withValues(alpha: 0.35),
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: [
-                  const Text(
-                    'Storage',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
+                  Container(
+                    width: 78,
+                    height: 78,
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        begin: Alignment.topRight,
+                        end: Alignment.bottomLeft,
+                        colors: [
+                          CineAuraTheme.primaryViolet,
+                          CineAuraTheme.goldHighlight,
+                          CineAuraTheme.accentAmber,
+                        ],
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: CineAuraTheme.primaryViolet.withValues(
+                            alpha: 0.4,
+                          ),
+                          blurRadius: 18,
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(99),
-                    child: LinearProgressIndicator(
-                      value: (vault.totalUsedBytes / (4 * 1024 * 1024 * 1024))
-                          .clamp(0.06, 1.0),
-                      minHeight: 8,
-                      backgroundColor: Colors.white.withValues(alpha: 0.1),
-                      valueColor: const AlwaysStoppedAnimation(
-                        CineAuraTheme.primaryViolet,
+                    child: ClipOval(
+                      child: Image.asset(
+                        prefs.avatarAssetPath,
+                        fit: BoxFit.cover,
                       ),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${vault.formattedUsedStorage} Used in AES-256 Vault • Invisible to Gallery',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF9CA3AF),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: CineAuraTheme.accentAmber.withValues(
+                              alpha: 0.18,
+                            ),
+                            borderRadius: BorderRadius.circular(99),
+                            border: Border.all(
+                              color: CineAuraTheme.goldHighlight.withValues(
+                                alpha: 0.5,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            '✨ 3D STUDIO PASS • ${prefs.gender.toUpperCase()}',
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                              color: CineAuraTheme.goldHighlight,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                          ),
+                        ),
+                        if (prefs.email.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            prefs.email,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFFB8BECB),
+                            ),
+                          ),
+                        ],
+                        if (prefs.birthdate.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            'DOB: ${prefs.birthdate}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF9CA3AF),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  const Divider(height: 22, color: Color(0x1FFFFFFF)),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Auto-delete watched',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
+                  if (widget.onEditProfile != null)
+                    IconButton(
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        widget.onEditProfile!();
+                      },
+                      tooltip: 'Switch / Edit Profile',
+                      icon: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.1),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.edit_rounded,
+                          size: 16,
+                          color: CineAuraTheme.goldHighlight,
                         ),
                       ),
-                      Switch(
-                        value: prefs.autoDeleteWatched,
-                        activeTrackColor: CineAuraTheme.primaryViolet,
-                        onChanged: (v) => prefs.setAutoDeleteWatched(v),
-                      ),
-                    ],
-                  ),
+                    ),
                 ],
               ),
             ),
-
-            const SizedBox(height: 20),
-            const Text(
-              'Downloads',
-              style: TextStyle(
-                fontSize: 16.5,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 10),
-            if (downloads.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.04),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.08),
-                  ),
-                ),
-                child: const Text(
-                  'No offline movies yet. Open any title and tap Download to save it encrypted inside CineAura!',
-                  style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF)),
-                ),
-              )
-            else
-              ...downloads.map((item) {
-                MediaTitle? matched;
-                for (final m in widget.catalog) {
-                  if (m.id == item.titleId) {
-                    matched = m;
-                    break;
-                  }
-                }
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: CineAuraTheme.smokedCharcoal,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.1),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: PosterImage(
-                          url: item.posterUrl,
-                          width: 56,
-                          height: 76,
-                          memCacheWidth: 220,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              item.subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: Color(0xFF9CA3AF),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: item.isCompleted
-                                        ? CineAuraTheme.successGreen.withValues(
-                                            alpha: 0.18,
-                                          )
-                                        : CineAuraTheme.primaryViolet
-                                            .withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(99),
-                                  ),
-                                  child: Text(
-                                    item.isCompleted
-                                        ? 'Offline Ready'
-                                        : (item.isPaused
-                                            ? 'Paused'
-                                            : 'Downloading ${(item.progress * 100).round()}%'),
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: item.isCompleted
-                                          ? const Color(0xFF86EFAC)
-                                          : const Color(0xFFD8B4FE),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '${item.quality} • ${item.sizeLabel}',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: Color(0xFF9CA3AF),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (item.isCompleted)
-                        IconButton(
-                          onPressed: () => widget.onPlayOffline(item, matched),
-                          icon: const Icon(
-                            Icons.play_circle_fill_rounded,
-                            size: 34,
-                            color: Colors.white,
-                          ),
-                        )
-                      else
-                        IconButton(
-                          onPressed: () {
-                            if (item.isPaused && matched != null) {
-                              vault.resumeDownload(matched);
-                            } else {
-                              vault.pauseDownload(item.id);
-                            }
-                          },
-                          icon: Icon(
-                            item.isPaused
-                                ? Icons.play_arrow_rounded
-                                : Icons.pause_rounded,
-                            color: Colors.white,
-                          ),
-                        ),
-                      IconButton(
-                        onPressed: () => vault.deleteItem(item.id),
-                        icon: const Icon(
-                          Icons.delete_outline_rounded,
-                          size: 20,
-                          color: Colors.white54,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
 
             const SizedBox(height: 20),
             const Text(
@@ -407,7 +276,11 @@ class _VaultScreenState extends State<VaultScreen> {
                   gradient: const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [Color(0xFF2E1065), Color(0xFF1E1B2E), Color(0xFF451A03)],
+                    colors: [
+                      Color(0xFF2E1065),
+                      Color(0xFF1E1B2E),
+                      Color(0xFF451A03),
+                    ],
                   ),
                   border: Border.all(
                     color: Colors.white.withValues(alpha: 0.16),

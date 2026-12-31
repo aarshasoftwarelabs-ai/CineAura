@@ -33,9 +33,9 @@ class _FrostedGlassNavBarState extends State<FrostedGlassNavBar> {
       inactive: Icons.search_rounded,
     ),
     (
-      label: 'Vault',
-      active: Icons.video_library_rounded,
-      inactive: Icons.video_library_outlined,
+      label: 'Profile',
+      active: Icons.person_rounded,
+      inactive: Icons.person_outline_rounded,
     ),
   ];
 

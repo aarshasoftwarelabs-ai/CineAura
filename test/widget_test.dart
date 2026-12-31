@@ -125,21 +125,59 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
 
+      // Spotlight Studio Login (First Name, Last Name, Birthdate, Email ID, Male/Female, no password)
+      expect(find.text('Your Spotlight Pass'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((w) => w is TextField && w.obscureText),
+        findsNothing,
+      );
+      expect(find.textContaining('AI 3D Avatar'), findsOneWidget);
+
+      await tester.enterText(find.widgetWithText(TextField, 'Aarav'), 'Karan');
+      await tester.enterText(find.widgetWithText(TextField, 'Patel'), 'Shah');
+      await tester.tap(find.text('Select your date of birth'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.text('OK'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'aarav@gmail.com'),
+        'karan@cineaura.app',
+      );
+      await tester.ensureVisible(find.text('Female'));
+      await tester.tap(find.text('Female'));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      await tester.ensureVisible(find.text('Enter CineAura →'));
+      await tester.tap(find.text('Enter CineAura →'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      // Option B 35mm Filmstrip Vertical Gate Roll finishes cleanly in 760ms
+      await tester.pump(const Duration(milliseconds: 850));
+      await tester.pump();
+
       // Verify exact Frosted Glass Capsule Nav Bar tabs are visible
       expect(find.text('Home'), findsOneWidget);
       expect(find.text('Explore'), findsOneWidget);
       expect(find.text('Search'), findsOneWidget);
-      expect(find.text('Vault'), findsOneWidget);
+      expect(find.text('Profile'), findsOneWidget);
       expect(find.text('RANN OF SHADOWS'), findsWidgets);
 
-      // Verify tab navigation across Explore, Search, and Vault
+      // Verify tab navigation across Explore, Search, and Profile
       await tester.tap(find.text('Explore'));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Release Calendar'), findsOneWidget);
 
-      await tester.tap(find.text('Vault'));
+      await tester.tap(find.text('Profile'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Encrypted In-App Only'), findsOneWidget);
+      expect(find.text('My Profile'), findsOneWidget);
+      expect(find.text('Karan Shah'), findsOneWidget);
+      expect(find.text('karan@cineaura.app'), findsOneWidget);
+      expect(
+        find.text('Privacy Policy, Copyright & TMDB Attribution'),
+        findsOneWidget,
+      );
     },
   );
 

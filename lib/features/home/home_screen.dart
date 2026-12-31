@@ -24,6 +24,7 @@ class HomeScreen extends StatefulWidget {
     required this.onOpenDetail,
     required this.onPlayTitle,
     required this.onOpenNotifications,
+    this.onOpenProfile,
     this.onRefresh,
   });
 
@@ -32,6 +33,7 @@ class HomeScreen extends StatefulWidget {
   final ValueChanged<MediaTitle> onOpenDetail;
   final void Function(MediaTitle title, {EpisodeItem? episode}) onPlayTitle;
   final VoidCallback onOpenNotifications;
+  final VoidCallback? onOpenProfile;
   final Future<void> Function()? onRefresh;
 
   @override
@@ -334,6 +336,56 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                       const Spacer(),
+                      AnimatedBuilder(
+                        animation: PreferencesService.instance,
+                        builder: (context, _) {
+                          final p = PreferencesService.instance;
+                          if (!p.hasCompletedLogin) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: GestureDetector(
+                              onTap: widget.onOpenProfile,
+                              child: Container(
+                                padding: const EdgeInsets.fromLTRB(4, 3, 10, 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(99),
+                                  border: Border.all(
+                                    color: CineAuraTheme.goldHighlight
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ClipOval(
+                                      child: Image.asset(
+                                        p.avatarAssetPath,
+                                        width: 24,
+                                        height: 24,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                                    if (p.firstName.isNotEmpty) ...[
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        p.firstName,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: CineAuraTheme.goldHighlight,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                       GestureDetector(
                         onTap: onOpenBell,
                         child: Container(
