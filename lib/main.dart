@@ -11,7 +11,9 @@ import 'core/services/preferences_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  MediaKit.ensureInitialized();
+  try {
+    MediaKit.ensureInitialized();
+  } catch (_) {}
   await AppConfig.load();
 
   await Future.wait([
@@ -22,10 +24,12 @@ Future<void> main() async {
   unawaited(AdMobService.instance.init());
 
   if (AppConfig.hasSupabase) {
-    await Supabase.initialize(
-      url: AppConfig.supabaseUrl,
-      publishableKey: AppConfig.supabaseAnonKey,
-    );
+    try {
+      await Supabase.initialize(
+        url: AppConfig.supabaseUrl,
+        publishableKey: AppConfig.supabaseAnonKey,
+      );
+    } catch (_) {}
   }
 
   runApp(const CineAuraApp());

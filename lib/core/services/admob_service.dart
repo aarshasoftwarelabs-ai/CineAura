@@ -52,20 +52,24 @@ class AdMobService {
       return;
     }
     _loadingInterstitial = true;
-    InterstitialAd.load(
-      adUnitId: AppConfig.admobInterstitialUnitId,
-      request: const AdRequest(),
-      adLoadCallback: InterstitialAdLoadCallback(
-        onAdLoaded: (ad) {
-          _loadingInterstitial = false;
-          _interstitial = ad;
-        },
-        onAdFailedToLoad: (_) {
-          _loadingInterstitial = false;
-          _interstitial = null;
-        },
-      ),
-    );
+    try {
+      InterstitialAd.load(
+        adUnitId: AppConfig.admobInterstitialUnitId,
+        request: const AdRequest(),
+        adLoadCallback: InterstitialAdLoadCallback(
+          onAdLoaded: (ad) {
+            _loadingInterstitial = false;
+            _interstitial = ad;
+          },
+          onAdFailedToLoad: (_) {
+            _loadingInterstitial = false;
+            _interstitial = null;
+          },
+        ),
+      );
+    } catch (_) {
+      _loadingInterstitial = false;
+    }
   }
 
   void _preloadRewarded() {
@@ -73,20 +77,24 @@ class AdMobService {
       return;
     }
     _loadingRewarded = true;
-    RewardedAd.load(
-      adUnitId: AppConfig.admobRewardedUnitId,
-      request: const AdRequest(),
-      rewardedAdLoadCallback: RewardedAdLoadCallback(
-        onAdLoaded: (ad) {
-          _loadingRewarded = false;
-          _rewarded = ad;
-        },
-        onAdFailedToLoad: (_) {
-          _loadingRewarded = false;
-          _rewarded = null;
-        },
-      ),
-    );
+    try {
+      RewardedAd.load(
+        adUnitId: AppConfig.admobRewardedUnitId,
+        request: const AdRequest(),
+        rewardedAdLoadCallback: RewardedAdLoadCallback(
+          onAdLoaded: (ad) {
+            _loadingRewarded = false;
+            _rewarded = ad;
+          },
+          onAdFailedToLoad: (_) {
+            _loadingRewarded = false;
+            _rewarded = null;
+          },
+        ),
+      );
+    } catch (_) {
+      _loadingRewarded = false;
+    }
   }
 
   /// Displays a pre-roll interstitial right before launching video playback,

@@ -311,13 +311,16 @@ class MainActivity : FlutterActivity() {
             Notification.Builder(this)
         }
         val notification = builder
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
-        nm.notify(id, notification)
+        try {
+            nm.notify(id, notification)
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onRequestPermissionsResult(

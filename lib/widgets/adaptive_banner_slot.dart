@@ -33,35 +33,37 @@ class _AdaptiveBannerSlotState extends State<AdaptiveBannerSlot> {
   }
 
   Future<void> _loadBanner() async {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final availableWidth = (screenWidth - 36).clamp(280.0, 640.0).truncate();
-    final size = await AdSize.getLargeAnchoredAdaptiveBannerAdSize(
-      availableWidth,
-    );
-    if (!mounted || size == null) return;
+    try {
+      final screenWidth = MediaQuery.sizeOf(context).width;
+      final availableWidth = (screenWidth - 36).clamp(280.0, 640.0).truncate();
+      final size = await AdSize.getLargeAnchoredAdaptiveBannerAdSize(
+        availableWidth,
+      );
+      if (!mounted || size == null) return;
 
-    final ad = BannerAd(
-      adUnitId: AppConfig.admobBannerUnitId,
-      size: size,
-      request: const AdRequest(),
-      listener: BannerAdListener(
-        onAdLoaded: (loadedAd) {
-          if (!mounted) {
-            loadedAd.dispose();
-            return;
-          }
-          setState(() {
-            _bannerAd = loadedAd as BannerAd;
-            _adSize = size;
-            _loaded = true;
-          });
-        },
-        onAdFailedToLoad: (failedAd, _) {
-          failedAd.dispose();
-        },
-      ),
-    );
-    await ad.load();
+      final ad = BannerAd(
+        adUnitId: AppConfig.admobBannerUnitId,
+        size: size,
+        request: const AdRequest(),
+        listener: BannerAdListener(
+          onAdLoaded: (loadedAd) {
+            if (!mounted) {
+              loadedAd.dispose();
+              return;
+            }
+            setState(() {
+              _bannerAd = loadedAd as BannerAd;
+              _adSize = size;
+              _loaded = true;
+            });
+          },
+          onAdFailedToLoad: (failedAd, _) {
+            failedAd.dispose();
+          },
+        ),
+      );
+      await ad.load();
+    } catch (_) {}
   }
 
   @override

@@ -69,12 +69,18 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro",
-            )
+            // Keep all plugin/JNI/AdMob/Reflection classes & resources intact
+            // to prevent R8 obfuscation/stripping crashes in release builds.
+            isMinifyEnabled = false
+            isShrinkResources = false
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Keep single arm64-v8a native libs inside one APK to slash size
+            // (~42 MB instead of 83.5 MB) without splitting into 3 files.
+            excludes += listOf("**/x86/**", "**/x86_64/**", "**/armeabi-v7a/**")
         }
     }
 }
