@@ -1,4 +1,4 @@
-package com.example.movie_app
+package com.aarsha.cineaura
 
 import android.content.Context
 import android.media.AudioManager
@@ -56,6 +56,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "setVolume" -> {
                     val value = (call.argument<Number>("value")?.toDouble() ?: 0.8)
+                        .toDouble()
                         .coerceIn(0.0, 1.0)
                     val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                     if (audio != null) {

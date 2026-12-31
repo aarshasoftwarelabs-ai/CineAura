@@ -52,3 +52,6 @@ env.json
 assets/env.json
 admin_panel/.session.json
 admin_panel/.r2.json
+android/key.properties
+android/app/*.jks
+android/app/*.keystore
