@@ -4,18 +4,21 @@ import 'core/theme/cineaura_theme.dart';
 import 'features/login/spotlight_login_screen.dart';
 import 'features/onboarding/mood_onboarding_screen.dart';
 import 'features/shell/main_shell.dart';
+import 'features/splash/cimora_splash_screen.dart';
 import 'models/media_title.dart';
 
-/// Root CineAura application orchestrating Mood Onboarding,
+/// Root Cimora application orchestrating Director Slate Splash, Mood Onboarding,
 /// Spotlight Studio Login with 35mm Filmstrip Gate Roll transition,
 /// and Main Discovery Shell.
 class CineAuraApp extends StatefulWidget {
   const CineAuraApp({
     super.key,
     this.initialCatalog,
+    this.showSplash,
   });
 
   final List<MediaTitle>? initialCatalog;
+  final bool? showSplash;
 
   @override
   State<CineAuraApp> createState() => _CineAuraAppState();
@@ -23,6 +26,7 @@ class CineAuraApp extends StatefulWidget {
 
 class _CineAuraAppState extends State<CineAuraApp>
     with SingleTickerProviderStateMixin {
+  late bool _showingSplash;
   late bool _onboarded;
   late bool _loggedIn;
   bool _rollingToHome = false;
@@ -34,6 +38,7 @@ class _CineAuraAppState extends State<CineAuraApp>
   void initState() {
     super.initState();
     final prefs = PreferencesService.instance;
+    _showingSplash = widget.showSplash ?? (widget.initialCatalog == null);
     _onboarded = prefs.hasCompletedOnboarding;
     _loggedIn = prefs.hasCompletedLogin;
 
@@ -69,6 +74,15 @@ class _CineAuraAppState extends State<CineAuraApp>
   }
 
   Widget _buildActiveScreen() {
+    if (_showingSplash) {
+      return CimoraSplashScreen(
+        key: const ValueKey('splash'),
+        onComplete: () {
+          if (mounted) setState(() => _showingSplash = false);
+        },
+      );
+    }
+
     if (!_onboarded) {
       return MoodOnboardingScreen(
         key: const ValueKey('onboarding'),

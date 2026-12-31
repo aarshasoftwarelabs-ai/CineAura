@@ -16,6 +16,7 @@ import 'package:movie_app/features/local/local_player_screen.dart';
 import 'package:movie_app/features/notifications/notifications_screen.dart';
 import 'package:movie_app/features/player/custom_video_player_screen.dart';
 import 'package:movie_app/features/shell/main_shell.dart';
+import 'package:movie_app/features/splash/cimora_splash_screen.dart';
 import 'package:movie_app/features/vault/vault_screen.dart';
 import 'package:movie_app/models/cinema_partner.dart';
 import 'package:movie_app/models/media_title.dart';
@@ -1653,6 +1654,29 @@ high/index.m3u8
       await tester.pump();
       await tester.pumpAndSettle();
       expect(refreshed, isTrue);
+    },
+  );
+
+  testWidgets(
+    'Director Slate Clapper Snap Splash plays 1.5s on #00697D and completes cleanly',
+    (WidgetTester tester) async {
+      var done = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CimoraSplashScreen(
+            onComplete: () {
+              done = true;
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('cimora'), findsOneWidget);
+      expect(done, isFalse);
+
+      await tester.pump(const Duration(milliseconds: 1550));
+      expect(done, isTrue);
     },
   );
 }
