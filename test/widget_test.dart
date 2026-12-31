@@ -170,7 +170,7 @@ void main() {
       expect(find.byTooltip('Search'), findsOneWidget);
       expect(find.byTooltip('Profile'), findsOneWidget);
       expect(find.byTooltip('Home'), findsNothing);
-      expect(find.text('Local Player'), findsOneWidget);
+      expect(find.text('Folders'), findsOneWidget);
 
       // Tap Movies custom icon tab to open HomeScreen catalog
       await tester.tap(find.byTooltip('Movies'));
@@ -1466,12 +1466,13 @@ high/index.m3u8
 
       expect(find.byTooltip('Local'), findsOneWidget);
       expect(find.byTooltip('Movies'), findsOneWidget);
-      expect(find.text('Local Player'), findsOneWidget);
-      expect(find.text('RESUME LOCAL PLAYBACK'), findsOneWidget);
-      expect(find.text('Udta.Teer.2026.1080p.mkv'), findsWidgets);
-      expect(find.text('MKV • 1080p'), findsOneWidget);
+      expect(find.text('Folders'), findsOneWidget);
+      expect(find.text('Download'), findsOneWidget);
+      expect(find.text('Movies'), findsOneWidget);
+      expect(find.text('1 video'), findsNWidgets(2));
+      expect(find.text('RESUME LOCAL PLAYBACK'), findsNothing);
 
-      // Switch to Movies folder & tap Kasoombo file via LocalPlayerScreen
+      // Tap Movies folder & play Kasoombo file inside folder view
       LocalVideoItem? played;
       await tester.pumpWidget(
         MaterialApp(
@@ -1488,7 +1489,7 @@ high/index.m3u8
       await tester.tap(find.text('Movies'));
       await tester.pumpAndSettle();
       expect(find.text('Kasoombo.2024.4K.mp4'), findsOneWidget);
-      expect(find.text('MP4 • 4K'), findsOneWidget);
+      expect(find.text('MP4 • 4K • 2.00 GB'), findsOneWidget);
 
       await tester.tap(find.text('Kasoombo.2024.4K.mp4'));
       await tester.pump();
